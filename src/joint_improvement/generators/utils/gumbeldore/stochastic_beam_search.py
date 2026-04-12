@@ -23,7 +23,11 @@ class BeamLeaf(typing.NamedTuple):
     gumbel: float
 
 
-def sample_gumbels_with_maximum(log_probabilities: np.array, target_max: float, rng: np.random.Generator | None = None):
+def sample_gumbels_with_maximum(
+    log_probabilities: np.array,
+    target_max: float,
+    rng: np.random.Generator | None = None,
+):
     """Samples a set of gumbels which are conditioned on having a given maximum.
     Based on https://gist.github.com/wouterkool/a3bb2aae8d6a80f985daae95252a8aa8.
     Parameters:
@@ -124,13 +128,23 @@ def stochastic_beam_search(
         # Batch the internal states and compute the child probabilities in one go for all of them. Note that we obtain
         # them flattened as a list of np.arrays and need to reassign them back to their batches
         flat_child_log_probs_list = child_log_probability_fn(
-            [state for internal_states in batch_internal_states for state in internal_states]
+            [
+                state
+                for internal_states in batch_internal_states
+                for state in internal_states
+            ]
         )
         batch_child_log_probs_list = []
         for internal_states in batch_internal_states:
-            batch_child_log_probs_list.append(flat_child_log_probs_list[: len(internal_states)])
-            flat_child_log_probs_list = flat_child_log_probs_list[len(internal_states) :]
-        assert len(flat_child_log_probs_list) == 0, "Flat child log probs list should be empty"
+            batch_child_log_probs_list.append(
+                flat_child_log_probs_list[: len(internal_states)]
+            )
+            flat_child_log_probs_list = flat_child_log_probs_list[
+                len(internal_states) :
+            ]
+        assert (
+            len(flat_child_log_probs_list) == 0
+        ), "Flat child log probs list should be empty"
 
         # Make a step of SBS for each item in batch
         for batch_idx in range(batch_len):
@@ -143,7 +157,9 @@ def stochastic_beam_search(
             # All lists below are of same length!
             all_log_probs = []
             all_gumbels = []
-            all_states = []  # i-th entry is the parent state of the flattened i-th log_prob/gumbel
+            all_states = (
+                []
+            )  # i-th entry is the parent state of the flattened i-th log_prob/gumbel
             all_child_indices = []
 
             # Sample Gumbels for children of internal nodes
@@ -165,12 +181,18 @@ def stochastic_beam_search(
                 if deterministic:
                     gumbels = log_probabilities
                 else:
-                    gumbels = sample_gumbels_with_maximum(log_probabilities, node_gumbel, rng=rng)
+                    gumbels = sample_gumbels_with_maximum(
+                        log_probabilities, node_gumbel, rng=rng
+                    )
 
                 all_log_probs.extend(log_probabilities)
                 all_gumbels.extend(gumbels)
-                all_states.extend([node_state] * len(log_probabilities))  # repeat parent node for as often as needed
-                all_child_indices.extend(good_indices)  # Again, only store feasible actions
+                all_states.extend(
+                    [node_state] * len(log_probabilities)
+                )  # repeat parent node for as often as needed
+                all_child_indices.extend(
+                    good_indices
+                )  # Again, only store feasible actions
 
             # Now we have all expansions in one list. Select the best k candidates and also take into account
             # current leaf nodes which we might already have (could be that they stay in the beam or fall off).
@@ -242,7 +264,9 @@ def stochastic_beam_search(
             batch_leaf_gumbels[batch_idx],
             batch_leaf_states[batch_idx],
         ):
-            sampled_nodes.append(BeamLeaf(state=state, log_probability=log_prob, gumbel=gumbel))
+            sampled_nodes.append(
+                BeamLeaf(state=state, log_probability=log_prob, gumbel=gumbel)
+            )
 
         # Sort the beam in order of decreasing Gumbels. This corresponds to the order
         # one would get by sampling one-at-a-time without replacement.
