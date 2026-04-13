@@ -11,7 +11,6 @@ from __future__ import annotations
 import os
 import argparse
 import sys
-from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -30,24 +29,22 @@ from experiments.helpers import (
     load_model,
     load_tokenizer,
     load_trainer,
-)  # noqa: E402
-from experiments.offline_optimization.helpers import (  # noqa: E402
+)
+from experiments.offline_optimization.helpers import (
+    calculate_model_log_probs,
     load_docking_datasets,
-    save_solutions,
     free_memory,
 )
-from experiments.offline_optimization.metrics import (  # noqa: E402
+from experiments.offline_optimization.optimization_metrics import (
     calculate_optimization_metrics,
     calculate_regression_metrics,
-    get_optimization_threshold,
 )
-from experiments.offline_optimization.oracle import oracle_call  # noqa: E402
-from experiments.offline_optimization.sample import (
-    oracle_fn,
-    sample_solutions,
-)  # noqa: E402
-from joint_improvement.utils import SequenceDataLoader, set_seed  # noqa: E402
-from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS  # noqa: E402
+from experiments.offline_optimization.oracle import oracle_call
+from experiments.offline_optimization.sample import sample_solutions
+from experiments.offline_optimization.solutions import SampledSolutions
+from joint_improvement.generators.utils.linear_scheduler import LinearScheduler
+from joint_improvement.utils import SequenceDataLoader, set_seed
+from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -223,11 +220,17 @@ def main() -> None:
     rng = np.random.default_rng(args.seed)
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Store solutions as tuples of (SMILES, predicted_score) where predicted_score is a float used for ranking
-    solutions: list[str] = []
-    scores: list[float] = []
-    threshold = get_optimization_threshold(args.target)
+    # Accumulate solutions across self-improvement rounds
+    accumulated = SampledSolutions.empty()
 
+    # Set thresholds
+    docking_score_threshold = DOCKING_THRESHOLDS[args.target]
+    sa_score_threshold = 5
+    qed_score_threshold = 0.5
+
+    # Safety margin
+    safety_margin = 0.01
+    
     ###
     # Initialize datasets, tokenizer and model
     ###
@@ -239,7 +242,7 @@ def main() -> None:
     )
     args.oracle_budget = args.oracle_budget - len(datasets["offline"])
     logger.info(
-        f"Loaded {len(datasets['offline'])} solutions from offline dataset. Oracle budget updated to: {len(solutions)}"
+        f"Loaded {len(datasets['offline'])} solutions from offline dataset. Oracle budget updated to: {args.oracle_budget}"
     )
 
     tokenizer = load_tokenizer(args.tokenizer_config, config_dump_dir=args.output_dir)
@@ -299,13 +302,11 @@ def main() -> None:
         trainer.train(train_loaders=train_loaders, val_loaders=val_loaders)
 
         outputs = trainer.test(dataloader=val_loaders["prediction"])
+        y_true = outputs["true"].detach().cpu().numpy()
+        y_pred = outputs["predicted"].detach().cpu().numpy()
         for target_transform in datasets["test"].target_transforms:
-            y_true = target_transform.inverse_transform(
-                outputs["true"].detach().cpu().numpy()
-            )
-            y_pred = target_transform.inverse_transform(
-                outputs["predicted"].detach().cpu().numpy()
-            )
+            y_true = target_transform.inverse_transform(y_true)
+            y_pred = target_transform.inverse_transform(y_pred)
         regression_metrics = calculate_regression_metrics(
             y_pred,
             y_true,
@@ -320,13 +321,11 @@ def main() -> None:
         ###
         # 2. Sample new solutions from the model
         ###
-        
+        advantage_constant = LinearScheduler(min_value=0.2, max_value=args.advantage_constant, max_rounds=args.num_rounds)
         model.eval()
-        _sampled_solutions, _sampled_scores = sample_solutions(
+        sampled = sample_solutions(
             tokenizer=tokenizer,
             model=model,
-            advantage_fn=lambda x: x,
-            oracle_fn=oracle_fn,
             device=args.device,
             num_samples=args.batch_size,
             max_sequence_length=args.max_length,
@@ -334,53 +333,58 @@ def main() -> None:
             top_k=args.top_k,
             beam_width=args.beam_width,
             num_rounds=args.num_rounds,
-            advantage_constant=args.advantage_constant,
+            advantage_constant=advantage_constant,
             normalize_advantage_value=args.normalize_advantage_value,
             min_nucleus_top_p=args.min_nucleus_top_p,
             target_transforms=datasets["offline"].target_transforms,
             rng=rng,
+            docking_score_threshold=docking_score_threshold,
+            sa_score_threshold=sa_score_threshold,
+            qed_score_threshold=qed_score_threshold,
+            safety_margin=safety_margin,
         )
+        accumulated.extend(sampled)
 
-        # Extend solutions with tuples of (SMILES, score)
-        for solution, score in zip(_sampled_solutions, _sampled_scores):
-            if solution not in solutions:
-                solutions.append(solution)
-                scores.append(score)
-        
         ###
         # 3. Augment the offline dataset with new solutions
         ###
         datasets["offline"].append(
-            sequences=_sampled_solutions, targets=_sampled_scores
+            sequences=sampled.smiles, targets=sampled.predicted_scores
         )
-        logger.info(f"Augmented offline dataset with {len(_sampled_solutions)} solutions")
+        logger.info(
+            f"Augmented offline dataset with {len(sampled)} solutions"
+        )
+
+    ###
+    # Compute reference log-probs from the sampling model
+    ###
+    model.eval()
+    accumulated.log_prob_ref = calculate_model_log_probs(
+        accumulated.smiles, tokenizer, model, args.device
+    )
 
     ###
     # Evaluate final solutions
     ###
-    logger.info(f"Sampled {len(solutions)} solutions")
-    if len(solutions) > args.oracle_budget:
-        # Sort by predicted score (descending, higher is better) and take top solutions
-        # Zip solutions and scores together, sort by score, then unzip
-        solutions_with_scores = list(zip(solutions, scores))
-        solutions_with_scores.sort(key=lambda x: x[1], reverse=True)
-        solutions_with_scores = solutions_with_scores[: args.oracle_budget]
-        solutions, scores = zip(*solutions_with_scores)
-        solutions = list(solutions)
-        scores = list(scores)
-        assert len(solutions) == args.oracle_budget
+    logger.info(f"Sampled {len(accumulated)} solutions")
+    if len(accumulated) > args.oracle_budget:
+        top_indices = np.argsort(accumulated.reward)[::-1][: args.oracle_budget]
+        accumulated = accumulated.select(top_indices)
 
-    objective_function_values = oracle_call(
-        solutions, target=args.target, device=args.device
+    accumulated.true_scores = np.asarray(
+        oracle_call(accumulated.smiles, target=args.target, device=args.device),
+        dtype=np.float64,
     )
+
     optimization_metrics = calculate_optimization_metrics(
-        solutions, objective_function_values, threshold, out_dir=args.output_dir
+        accumulated.smiles,
+        accumulated.true_scores,
+        docking_score_threshold,
+        out_dir=args.output_dir,
     )
+    logger.info(f"Optimization metrics for offline optimization: {optimization_metrics}")
 
-    logger.info(
-        f"Optimization metrics for offline optimization: {optimization_metrics}"
-    )
-    save_solutions(solutions, objective_function_values, out_dir=args.output_dir)
+    accumulated.save(args.output_dir / "solutions.json")
 
 
 if __name__ == "__main__":

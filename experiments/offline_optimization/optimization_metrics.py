@@ -100,7 +100,7 @@ def calculate_regression_metrics(
 ) -> RegressionMetrics:
     """Calculates the regression metrics for the given predicted and true values.
 
-    Calculates MAE and Spearman correlation for each target separately (DS, SA, QED).
+    Calculates RMSE and Spearman correlation for each target separately (DS, SA, QED).
     Expected input shape: (n_samples, 3) for both predicted and true arrays.
     """
     predicted = np.asarray(predicted)
@@ -129,23 +129,23 @@ def calculate_regression_metrics(
         pred_target = predicted[:, target_idx]
         true_target = true[:, target_idx]
 
-        # Calculate MAE
-        mae = np.mean(np.abs(pred_target - true_target))
+        # Calculate RMSE
+        rmse = np.sqrt(np.mean((pred_target - true_target) ** 2))
 
         # Calculate Spearman correlation
         spearman_corr = spearmanr(pred_target, true_target).correlation
 
         # Store metrics with target-specific keys
-        current_metrics[f"{target_name}_mae"] = float(mae)
+        current_metrics[f"{target_name}_rmse"] = float(rmse)
         current_metrics[f"{target_name}_spearman_corr"] = float(spearman_corr)
 
     # Also calculate overall metrics (averaged across targets)
-    overall_mae = np.mean(np.abs(predicted - true))
+    overall_rmse = np.sqrt(np.mean((predicted - true) ** 2))
     # For overall Spearman, we can calculate it on flattened arrays or average per-target correlations
     overall_spearman = np.mean(
         [spearmanr(predicted[:, i], true[:, i]).correlation for i in range(num_targets)]
     )
-    current_metrics["overall_mae"] = float(overall_mae)
+    current_metrics["overall_rmse"] = float(overall_rmse)
     current_metrics["overall_spearman_corr"] = float(overall_spearman)
 
     if out_dir is not None:
