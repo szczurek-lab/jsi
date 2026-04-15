@@ -204,6 +204,22 @@ def build_parser() -> argparse.ArgumentParser:
         default=1.0,
         help="Minimum nucleus top-p for sampling new solutions (default: 1.0).",
     )
+    parser.add_argument(
+        "--safety-margin",
+        type=float,
+        default=0.01,
+        help="Safety margin for sampling new solutions (default: 0.01).",
+    )
+    parser.add_argument(
+        "--run-until-batch-size",
+        action="store_true",
+        default=False,
+        help=(
+            "Keep running SBS calls until exactly --batch-size unique valid hits are "
+            "collected. Without this flag the sampler runs exactly --batch-size SBS "
+            "calls and may return fewer solutions."
+        ),
+    )
     return parser
 
 
@@ -229,7 +245,7 @@ def main() -> None:
     qed_score_threshold = 0.5
 
     # Safety margin
-    safety_margin = 0.01
+    safety_margin = args.safety_margin
     
     ###
     # Initialize datasets, tokenizer and model
@@ -321,7 +337,7 @@ def main() -> None:
         ###
         # 2. Sample new solutions from the model
         ###
-        advantage_constant = LinearScheduler(min_value=0.2, max_value=args.advantage_constant, max_rounds=args.num_rounds)
+        advantage_constant = LinearScheduler(min_value=0.25, max_value=args.advantage_constant, max_rounds=args.num_rounds)
         model.eval()
         sampled = sample_solutions(
             tokenizer=tokenizer,
@@ -342,6 +358,7 @@ def main() -> None:
             sa_score_threshold=sa_score_threshold,
             qed_score_threshold=qed_score_threshold,
             safety_margin=safety_margin,
+            run_until_batch_size=args.run_until_batch_size,
         )
         accumulated.extend(sampled)
 
@@ -358,6 +375,11 @@ def main() -> None:
     ###
     # Compute reference log-probs from the sampling model
     ###
+    logger.info(f"Sampled {len(accumulated)} solutions")
+    if len(accumulated) == 0:
+        logger.warning("No solutions were collected. Exiting.")
+        return
+
     model.eval()
     accumulated.log_prob_ref = calculate_model_log_probs(
         accumulated.smiles, tokenizer, model, args.device
@@ -366,7 +388,6 @@ def main() -> None:
     ###
     # Evaluate final solutions
     ###
-    logger.info(f"Sampled {len(accumulated)} solutions")
     if len(accumulated) > args.oracle_budget:
         top_indices = np.argsort(accumulated.reward)[::-1][: args.oracle_budget]
         accumulated = accumulated.select(top_indices)

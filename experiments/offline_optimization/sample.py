@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from joint_improvement.tokenizers.smiles import SMILESTokenizer
 
 from experiments.offline_optimization.helpers import (
+    calculate_log_chi_square_per_sample,
+    calculate_model_log_probs,
     calculate_model_predictions,
     filter_flat_generation_dict,
 )
@@ -43,8 +45,16 @@ def sample_solutions(
     sa_score_threshold: float,
     qed_score_threshold: float,
     safety_margin: float,
+    run_until_batch_size: bool = False,
 ) -> SampledSolutions:
     """Sample solutions using SBS.
+
+    Parameters
+    ----------
+    run_until_batch_size:
+        If ``True``, keep running SBS calls until exactly ``num_samples`` unique
+        valid hits are collected (no silent early stop). If ``False`` (default),
+        run exactly ``num_samples`` SBS calls and warn if fewer hits are found.
 
     Returns
     -------
@@ -53,8 +63,7 @@ def sample_solutions(
     """
 
     docking_score_threshold = docking_score_threshold * (1 + safety_margin)
-    sa_score_threshold = sa_score_threshold * (1 - safety_margin)
-    qed_score_threshold = qed_score_threshold * (1 + safety_margin)
+    qed_score_threshold = qed_score_threshold * (1 - safety_margin)
 
     sampled_smiles: list[str] = []
     sampled_predicted_scores: list[np.ndarray] = []
@@ -70,8 +79,12 @@ def sample_solutions(
         .to(device)
     )
 
+    def _should_continue() -> bool:
+        return len(sampled_smiles) < num_samples
+
     with tqdm(total=num_samples, desc="Sampling new solutions") as pbar:
-        for _ in range(num_samples):
+        iterator = iter(_should_continue, False) if run_until_batch_size else range(num_samples)
+        for _ in iterator:
             samples, per_candidate_info = model.generate(
                 prefix_input_ids=prefix_input_ids,
                 max_sequence_length=max_sequence_length - len(prefix_input_ids[0]),
@@ -133,8 +146,15 @@ def sample_solutions(
             hits_kept_t = torch.as_tensor(hits_kept, device=scores.device, dtype=torch.bool)
             if not bool(hits_kept_t.any().item()):
                 continue
-            scores_hits_only = scores.masked_fill(~hits_kept_t, float("-inf"))
-            best_idx = int(torch.argmax(scores_hits_only).item())
+
+            # Among hits, select the one most on-distribution under the current model
+            # (lowest log chi-square between SBS log-probs and AR log-probs).
+            hit_indices = np.flatnonzero(hits_kept)
+            hit_smiles = [smiles[i] for i in hit_indices]
+            hit_sbs_log_probs = np.array([per_candidate_info["log_prob"][i] for i in hit_indices])
+            hit_ar_log_probs = calculate_model_log_probs(hit_smiles, tokenizer, model, device)
+            log_chi2 = calculate_log_chi_square_per_sample(hit_sbs_log_probs, hit_ar_log_probs)
+            best_idx = int(hit_indices[int(np.argmin(log_chi2))])
             best_solution = smiles[best_idx]
 
             if best_solution not in sampled_smiles:

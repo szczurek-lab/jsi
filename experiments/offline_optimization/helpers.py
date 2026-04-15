@@ -236,4 +236,25 @@ def free_memory(trainer: object):
         torch.cuda.empty_cache()
         torch.cuda.synchronize()
         
+
+def calculate_log_chi_square_per_sample(log_prob: np.ndarray, log_prob_ref: np.ndarray) -> np.ndarray:
+    """Per-sample log chi-square: log((P(x_i)/Q(x_i) - 1)^2).
+
+    Suitable for selection via argmin — lower means more on-distribution under P
+    relative to Q. When P(x) ≈ Q(x) the value goes to -inf (chi-square → 0).
+
+    Parameters
+    ----------
+    log_prob : np.ndarray
+        Shape (n,) — log Q(x) for each sample.
+    log_prob_ref : np.ndarray
+        Shape (n,) — log P(x) for each sample.
+
+    Returns
+    -------
+    np.ndarray
+        Shape (n,).
+    """
+    log_ratio = log_prob_ref - log_prob  # log(P(x)/Q(x))
+    return 2.0 * np.log(np.abs(np.expm1(log_ratio)))
         
