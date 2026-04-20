@@ -32,7 +32,8 @@ from experiments.offline_optimization.helpers import (  # noqa: E402
     load_docking_dataset,
     save_solutions,
 )
-from experiments.offline_optimization.sample import oracle_fn, sample_new_solutions  # noqa: E402
+from experiments.offline_optimization.reward import model_oracle_fn, reward_call  # noqa: E402
+from experiments.offline_optimization.sample import sample_solutions  # noqa: E402
 from joint_improvement.utils import set_seed  # noqa: E402
 
 
@@ -240,8 +241,14 @@ def main() -> None:
         )
 
         # 4. Sample new solutions
+        current_advantage_constant = advantage_scheduler.get_value()
+        logger.info(
+            f"Optimization round {optimization_round}: "
+            f"advantage_constant = {current_advantage_constant:.6g} "
+            f"(scheduler step {advantage_scheduler.current_step})"
+        )
         model.eval()
-        oracle = partial(oracle_fn, tokenizer=tokenizer, target=args.target, model=model, model_device=args.device)
+        oracle = partial(model_oracle_fn, model=model, device=args.device, reward_fn=reward_call)
         _sampled_solutions_with_scores = sample_new_solutions(
             tokenizer=tokenizer,
             model=model,
@@ -254,11 +261,12 @@ def main() -> None:
             top_k=25,
             beam_width=16,
             num_rounds=10,
-            advantage_constant=1.0,
+            advantage_constant=current_advantage_constant,
             normalize_advantage_value=True,
             min_nucleus_top_p=0.95,
             target_transforms=offline_dataset.target_transforms,
         )
+        advantage_scheduler.step()
         logger.info(f"Sampled {len(_sampled_solutions_with_scores)} solutions")
 
         # Extract SMILES from tuples for oracle call
