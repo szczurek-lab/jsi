@@ -177,6 +177,9 @@ def calculate_model_predictions(
     target_transforms: list[ZScoreScaler] | None = None,
 ) -> np.ndarray:
     """Calculates the model predictions for the given solutions."""
+    from experiments.offline_optimization_no_joint.chemprop_predictor import ChempropPredictor
+    if isinstance(model, ChempropPredictor):
+        return model.predict_zscore(list(solutions))
     dataset = SequenceDataset(sequences=solutions)
     dataloader = SequenceDataLoader(
         dataset=dataset,

@@ -26,15 +26,12 @@ if (project_root := Path(__file__).parent.parent.parent) not in [
     sys.path.insert(0, str(project_root))
 
 from experiments.helpers import (
-    create_dataloader,
     load_model,
     load_tokenizer,
-    load_trainer,
 )  # noqa: E402
 from experiments.offline_optimization_no_joint.helpers import (  # noqa: E402
     load_docking_datasets,
     save_solutions,
-    free_memory,
 )
 from experiments.offline_optimization_no_joint.metrics import (  # noqa: E402
     calculate_optimization_metrics,
@@ -42,11 +39,14 @@ from experiments.offline_optimization_no_joint.metrics import (  # noqa: E402
     get_optimization_threshold,
 )
 from experiments.offline_optimization_no_joint.oracle import oracle_call  # noqa: E402
+from experiments.offline_optimization_no_joint.chemprop_predictor import (
+    ChempropPredictor,
+)  # noqa: E402
 from experiments.offline_optimization_no_joint.sample import (
-    oracle_fn,
+    oracle_fn_chemprop,
     sample_solutions,
 )  # noqa: E402
-from joint_improvement.utils import SequenceDataLoader, set_seed  # noqa: E402
+from joint_improvement.utils import set_seed  # noqa: E402
 from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS  # noqa: E402
 
 
@@ -106,10 +106,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to model checkpoint to load. If not provided, defaults to None.",
     )
     parser.add_argument(
-        "--trainer-config",
-        type=Path,
-        required=True,
-        help="Path to optimization configuration JSON file.",
+        "--chemprop-epochs",
+        type=int,
+        default=30,
+        help="Max training epochs for ChempropPredictor per self-improvement round (default: 30).",
     )
     parser.add_argument(
         "--device",
@@ -237,25 +237,20 @@ def main() -> None:
         test_dataset_config_path=args.test_dataset_config,
         config_dump_dir=args.output_dir,
     )
-    args.oracle_budget = args.oracle_budget - len(datasets["offline"])
+    args.oracle_budget = max(0, args.oracle_budget - len(datasets["offline"]))
     logger.info(
         f"Loaded {len(datasets['offline'])} solutions from offline dataset. Oracle budget updated to: {len(solutions)}"
     )
 
     tokenizer = load_tokenizer(args.tokenizer_config, config_dump_dir=args.output_dir)
 
-    predictor = load_model(
-        args.model_config,
-        args.model_ckpt,
-        args.device,
-        config_dump_dir=args.output_dir,
-    )
     generator = load_model(
         args.model_config,
         args.model_ckpt,
         args.device,
         config_dump_dir=args.output_dir,
     )
+    predictor = ChempropPredictor(max_epochs=args.chemprop_epochs)
     
     ###
     # Self-improvement optimization rounds:
@@ -266,52 +261,16 @@ def main() -> None:
     ):
 
         ###
-        # 1. Jointly update the model using the offline dataset
+        # 1. Train Chemprop predictor from scratch on the offline dataset
         ###
-        trainer = load_trainer(
-            args.trainer_config,
-            predictor,
-            args.device,
-            args.output_dir,
-            config_dump_dir=args.output_dir,
+        predictor.train(
+            sequences=datasets["offline"].sequences,
+            targets=np.array(datasets["offline"].targets),
         )
-
-        train_loaders: dict[str, SequenceDataLoader] = {}
-        val_loaders: dict[str, SequenceDataLoader] = {}
-
-        for task_name in trainer.config.tasks.keys():
-            train_loaders[task_name] = create_dataloader(
-                dataset=(
-                    datasets["pretrain"]
-                    if task_name == "generation" and datasets["pretrain"] is not None
-                    else datasets["offline"]
-                ),
-                tokenizer=tokenizer,
-                task_name=task_name,
-                batch_size=trainer.config.batch_size,
-                num_workers=args.num_workers,
-                device=args.device,
-                shuffle=True,
-            )
-            val_loaders[task_name] = create_dataloader(
-                dataset=datasets["test"],
-                tokenizer=tokenizer,
-                task_name=task_name,
-                batch_size=trainer.config.batch_size,
-                num_workers=args.num_workers,
-                device=args.device,
-                shuffle=False,
-            )
-        trainer.train(train_loaders=train_loaders, val_loaders=val_loaders)
-
-        outputs = trainer.test(dataloader=val_loaders["prediction"])
-        for target_transform in datasets["test"].target_transforms:
-            y_true = target_transform.inverse_transform(
-                outputs["true"].detach().cpu().numpy()
-            )
-            y_pred = target_transform.inverse_transform(
-                outputs["predicted"].detach().cpu().numpy()
-            )
+        y_pred, y_true = predictor.evaluate(
+            sequences=datasets["test"].sequences,
+            targets=np.array(datasets["test"].targets),
+        )
         regression_metrics = calculate_regression_metrics(
             y_pred,
             y_true,
@@ -321,20 +280,18 @@ def main() -> None:
         logger.info(
             f"Self-improvement round {optimization_round} regression metrics: {regression_metrics}"
         )
-        free_memory(trainer)
 
         ###
-        # 2. Sample new solutions from the model
+        # 2. Sample new solutions from the generator guided by the Chemprop predictor
         ###
-        
-        predictor.eval()
+
         generator.eval()
         _sampled_solutions, _sampled_scores = sample_solutions(
             tokenizer=tokenizer,
             predictor=predictor,
             generator=generator,
             advantage_fn=lambda x: x,
-            oracle_fn=oracle_fn,
+            oracle_fn=oracle_fn_chemprop,
             device=args.device,
             num_samples=args.batch_size,
             max_sequence_length=args.max_length,
@@ -356,10 +313,11 @@ def main() -> None:
                 scores.append(score)
         
         ###
-        # 3. Augment the offline dataset with new solutions
+        # 3. Augment the offline dataset with new solutions and their predicted targets
         ###
+        sampled_targets = predictor.predict(_sampled_solutions)  # [N, 3]
         datasets["offline"].append(
-            sequences=_sampled_solutions, targets=_sampled_scores
+            sequences=_sampled_solutions, targets=sampled_targets.tolist()
         )
         logger.info(f"Augmented offline dataset with {len(_sampled_solutions)} solutions")
 
@@ -367,15 +325,13 @@ def main() -> None:
     # Evaluate final solutions
     ###
     logger.info(f"Sampled {len(solutions)} solutions")
-    if len(solutions) > args.oracle_budget:
+    if args.oracle_budget > 0 and len(solutions) > args.oracle_budget:
         # Sort by predicted score (descending, higher is better) and take top solutions
         # Zip solutions and scores together, sort by score, then unzip
         solutions_with_scores = list(zip(solutions, scores))
         solutions_with_scores.sort(key=lambda x: x[1], reverse=True)
         solutions_with_scores = solutions_with_scores[: args.oracle_budget]
-        solutions, scores = zip(*solutions_with_scores)
-        solutions = list(solutions)
-        scores = list(scores)
+        solutions, scores = (list(x) for x in zip(*solutions_with_scores))
         assert len(solutions) == args.oracle_budget
 
     objective_function_values = oracle_call(

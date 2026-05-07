@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import torch
-from pymoo.indicators.hv import HV
 from torch import Tensor
 
 if TYPE_CHECKING:
@@ -139,6 +138,8 @@ def get_all_metrics(
     """Compute metrics for solutions already filtered to the Pareto front."""
     metrics: dict[str, float] = {}
     if "hypervolume" in eval_metrics and "hv_ref" in kwargs:
+        from pymoo.indicators.hv import HV
+
         hv_indicator = HV(ref_point=kwargs["hv_ref"])
         # `-` cause pymoo assumes minimization
         metrics["hypervolume"] = hv_indicator.do(-solutions)
@@ -243,7 +244,7 @@ def calculate_hypervolume(
     all_score = np.stack([normalized_qed_scores, normalized_sa_scores, normalized_docking_scores], axis=1)  # (N, 3)
 
     # 3) (Optional) keep track of SMILES, as in Oracle.input_offline_data
-    smiles = np.asarray(sampled_sequences) if sampled_sequences is not None else None # shape [N]
+    smiles = np.asarray(sampled_sequences) if sampled_sequences is not None else None  # shape [N]
 
     # 4) Get Pareto front and hypervolume
     candidates, pareto_rewards = get_pareto_fronts(smiles, all_score)  # pareto_rewards: [P, 3]

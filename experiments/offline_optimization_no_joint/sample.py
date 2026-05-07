@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
-from loguru import logger
 from tqdm import tqdm
 
 from joint_improvement.utils.chemistry import calculate_validity, has_radicals
@@ -15,64 +14,49 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from joint_improvement.tokenizers.smiles import SMILESTokenizer
+    from experiments.offline_optimization_no_joint.chemprop_predictor import ChempropPredictor
 
-from experiments.offline_optimization_no_joint.helpers import (
-    calculate_model_predictions,
-    manual_docking_target_transform,
-)
+from experiments.offline_optimization_no_joint.helpers import calculate_model_predictions
 
 
-def _model_predictions_to_scores(predictions: torch.Tensor) -> float:
-    # predictions = manual_docking_target_transform(
-    #     predictions
-    # )  
-    # ds_predictions = (predictions[:, 0] - 8.19646667) / 1.02184514
+def _model_predictions_to_scores(predictions):
+    """Score z-score normalized predictions [docking_score, sa, qed]. Higher is better."""
     ds_predictions = (-1) * predictions[:, 0]
     ds_predictions = (ds_predictions + 1) / 2
-    # sa_predictions = (predictions[:, 1] - 3.06933226) / 0.84075993
     sa_predictions = (-1) * predictions[:, 1]
     sa_predictions = (sa_predictions + 1) / 2
-    # qed_predictions = (predictions[:, 2] - 0.73222901) / 0.14083078
     qed_predictions = predictions[:, 2]
     qed_predictions = (qed_predictions + 1) / 2
     return (ds_predictions + sa_predictions + qed_predictions) / 3
 
-# return (ds_predictions + sa_predictions + qed_predictions) / 3
 
 def oracle_fn(
     input_idx: torch.Tensor,
     tokenizer: SMILESTokenizer,
-    target_transforms: list[ZScoreScaler],
     model: torch.nn.Module,
     device: torch.device,
+    **_,
 ) -> float:
-    smiles = tokenizer.decode(input_idx)
-    # if not (calculate_validity(smiles) & (not has_radicals(smiles))):
-    #     return 0.0
-
+    """Oracle for Hyformer predictor. Model outputs z-score predictions directly."""
     input_idx = input_idx.unsqueeze(0).to(device)
     attention_mask = torch.ones_like(input_idx).to(device)
     predictions = (
-        model.predict(
-            input_ids=input_idx,
-            attention_mask=attention_mask,
-        )
-        .detach()
-        .cpu()
+        model.predict(input_ids=input_idx, attention_mask=attention_mask).detach().cpu()
     )
-    # for target_transform in target_transforms:
-    #     predictions = target_transform.inverse_transform(predictions)
-        
-    # if predictions[:, 1].item() > 5:
-    #     return 0.0
-    
-    # if predictions[:, 2].item() < 0.5:
-    #     return 0.0
-    
-    # if predictions[:, 1].item() > 5:
-    #     return 0.0
-    
-    return _model_predictions_to_scores(predictions).item()
+    return float(_model_predictions_to_scores(predictions).item())
+
+
+def oracle_fn_chemprop(
+    input_idx: torch.Tensor,
+    tokenizer: "SMILESTokenizer",
+    model: "ChempropPredictor",
+    **_,
+) -> float:
+    """Oracle for ChempropPredictor. Accepts same kwargs as oracle_fn (unused ones dropped)."""
+    smiles = tokenizer.decode(input_idx)
+    predictions = model.predict_zscore([smiles])  # [1, 3], z-score normalized
+    predictions_tensor = torch.from_numpy(predictions).float()
+    return float(_model_predictions_to_scores(predictions_tensor).item())
 
 
 def sample_solutions(
@@ -93,7 +77,6 @@ def sample_solutions(
     min_nucleus_top_p: float,
     target_transforms: list[ZScoreScaler],
     rng: np.random.Generator,
-    replan_steps: int = 10,
 ) -> tuple[Sequence[str], Sequence[float]]:
     """Samples new solutions from the model and returns tuples of (SMILES, ranking_score)."""
     prefix_input_ids = (
@@ -101,16 +84,20 @@ def sample_solutions(
         .unsqueeze(0)
         .to(device)
     )
-    
-    oracle = partial(oracle_fn, tokenizer=tokenizer, target_transforms=target_transforms, model=predictor, device=device)
+
+    oracle = partial(
+        oracle_fn,
+        tokenizer=tokenizer,
+        target_transforms=target_transforms,
+        model=predictor,
+        device=device,
+    )
 
     sampled_solutions: list[str] = []
     sampled_scores: list[float] = []
 
     with tqdm(total=num_samples, desc="Sampling new solutions") as pbar:
-        
-        for idx in range(num_samples):
-        
+        for _ in range(num_samples):
             samples = generator.generate(
                 prefix_input_ids=prefix_input_ids,
                 max_sequence_length=max_sequence_length - len(prefix_input_ids[0]),
@@ -126,7 +113,6 @@ def sample_solutions(
                 min_nucleus_top_p=min_nucleus_top_p,
                 rng=rng,
             )
-            # samples = samples[-beam_width:]  # take last beam_width of solutions
             smiles = tokenizer.batch_decode(samples, skip_special_tokens=True)
             valid_smiles = [
                 smile
@@ -136,21 +122,17 @@ def sample_solutions(
             if len(valid_smiles) == 0:
                 continue
 
-            # TODO: add diversity filtering
-
             predictions = calculate_model_predictions(
                 valid_smiles,
                 tokenizer,
                 predictor,
                 device,
                 target_transforms=target_transforms,
-            )  # raw predictions
+            )  # z-score normalized
             scores = _model_predictions_to_scores(predictions)
-            best_idx = np.argmax(
-                scores
-            )  # choose the lowest docking score (best)
+            best_idx = int(np.argmax(scores))
             best_solution = valid_smiles[best_idx]
-            best_score = scores[best_idx]
+            best_score = float(scores[best_idx])
             if best_solution not in sampled_solutions:
                 sampled_solutions.append(best_solution)
                 sampled_scores.append(best_score)
