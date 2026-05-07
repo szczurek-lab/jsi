@@ -4,10 +4,4 @@ channels:
 dependencies:
   - python=3.11
   - pip
-  # All Python dependencies installed via setup script:
-  # 1. PyTorch with CUDA 12.6
-  # 2. Project package with required dependencies (-e .[dev])
-  - pip:
-    - chemprop>=2.0
-    - lightning
-    - loguru
+  # All Python dependencies installed via the setup script

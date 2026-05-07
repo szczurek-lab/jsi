@@ -6,10 +6,13 @@ build-backend = "hatchling.build"
 name = "joint-improvement"
 version = "0.0.1"
 description = "Official repository for Joint Self-Improvement paper."
-authors = [{name = "Serra Korkmaz, Adam Izdebski", email = "adam.izdebski1@gmail.com"}]
+authors = [
+  {name = "Serra Korkmaz", email = "serra.korkmaz@helmholtz-munich.de"},
+  {name = "Adam Izdebski", email = "adam.izdebski@helmholtz-munich.de"},
+]
 readme = "README.md"
 license = {text = "BSD-3-Clause"}
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 # Note: C compiler (gcc/clang) required for torch.compile support.
 # Install via: Ubuntu/Debian: sudo apt-get install build-essential
 dependencies = [
@@ -24,26 +27,24 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "mypy",
     "nbstripout",
     "pre-commit>=3.0.0",
-    "pytest",
-    "pytest-cov",
-    "pytest-xdist",
     "ruff"
 ]
 chemistry = [
     "rdkit",
 ]
+chemprop = [
+    "chemprop",
+]
 docking = [
     "openbabel-wheel",
     "rdkit",
-    "pymoo",
 ]
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py311"
 extend-exclude = [
     "**/incremental_sbs.py",
     "**/stochastic_beam_search.py",
@@ -105,43 +106,9 @@ ignore = [
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
 
-[tool.mypy]
-strict = false
-pretty = true
-show_column_numbers = true
-show_error_codes = true
-show_error_context = true
-ignore_missing_imports = true
-no_strict_optional = true
-follow_imports = "skip"
-files = ["src/joint_improvement"]
-check_untyped_defs = true
-warn_unused_ignores = true
-warn_redundant_casts = true
-exclude = [
-    ".*/incremental_sbs\\.py$",
-    ".*/stochastic_beam_search\\.py$",
-    ".*/docking_utils/.*",
-    ".*/synthesizability_utils/.*",
-    ".*/generators/utils/.*",
-]
-
 [tool.hatch.build.targets.sdist]
 exclude = ["docs", "docs/**"]
 
 [tool.hatch.build.targets.wheel]
 exclude = ["docs", "docs/**"]
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-
-[tool.coverage.run]
-branch = true
-omit = [
-    "*/.conda/*",
-    "*/tests/*",
-    "*/.Y/*",
-    "*/docking_utils/*",
-    "*/synthesizability_utils/*",
-    "*/generators/utils/*",
-]
