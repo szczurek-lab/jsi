@@ -29,6 +29,7 @@ class SMILESTokenizerConfig(BaseConfig):
     mask_token: str | None = None
     task_tokens: dict[str, str] | None = None
     additional_special_tokens: list[str] | None = None
+    regex_pattern: str | None = None
 
     @classmethod
     def from_pretrained(cls, pretrained_model_name_or_path: str | Path) -> SMILESTokenizerConfig:
@@ -330,7 +331,10 @@ class SMILESTokenizer:
             mask_token=kwargs.get("mask_token", config.mask_token),
             task_tokens=kwargs.get("task_tokens", config.task_tokens),
             additional_special_tokens=kwargs.get("additional_special_tokens", config.additional_special_tokens),
-            regex_pattern=kwargs.get("regex_pattern", SMILES_REGEX_PATTERN),
+            regex_pattern=kwargs.get(
+                "regex_pattern",
+                config.regex_pattern if config.regex_pattern is not None else SMILES_REGEX_PATTERN,
+            ),
         )
 
 
