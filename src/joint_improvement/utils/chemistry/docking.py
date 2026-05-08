@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import atexit
-import tempfile
+import os
 import shutil
-from typing import Any, Protocol
+import tempfile
+from typing import Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -25,6 +25,7 @@ except ImportError:
 
 try:
     from joint_improvement.utils.chemistry.docking_utils.quickvina2 import DockingVina
+
     _CPU_DOCKING_AVAILABLE = True
     _CPU_DOCKING_IMPORT_ERROR: str | None = None
 except ImportError as e:
@@ -34,6 +35,7 @@ except ImportError as e:
 
 
 # Docking score thresholds for each target (lower scores indicate better binding)
+# https://github.com/SeulLee05/GEAM/blob/main/eval.py
 DOCKING_THRESHOLDS: dict[str, float] = {
     "braf": -10.3,
     "parp1": -10.0,

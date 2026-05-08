@@ -44,24 +44,15 @@ class UnconditionalGeneratorMixin(GeneratorMixin):
         torch.Tensor
             Sampled token IDs of shape [B].
         """
-        if temperature != 1.0:
-            logits = self._scale_logits(logits, temperature)
-
-        if top_k is not None and top_k > 0:
-            logits = self._apply_top_k(logits, top_k)
-
-        if top_p is not None and top_p < 1.0:
-            logits = self._apply_top_p(logits, top_p)
-
+        logits = self._transform_logits(logits, temperature=temperature, top_k=top_k, top_p=top_p)
         probs = self._compute_probs(logits)
         next_tokens = torch.multinomial(probs, num_samples=1, generator=generator).squeeze(-1)
-
         return next_tokens
 
     def generate(
         self,
-        input_ids: torch.LongTensor,
-        max_new_tokens: int,
+        prefix_input_ids: torch.LongTensor,
+        max_sequence_length: int,
         eos_token_id: int,
         temperature: float = 1.0,
         top_k: int | None = None,
@@ -72,9 +63,9 @@ class UnconditionalGeneratorMixin(GeneratorMixin):
 
         Parameters
         ----------
-        input_ids : torch.LongTensor
+        prefix_input_ids : torch.LongTensor
             Input token IDs of shape [B, T] where B is batch size and T is sequence length.
-        max_new_tokens : int
+        max_sequence_length : int
             Maximum number of new tokens to generate.
         eos_token_id : int
             End-of-sequence token ID. Generation stops when this token is generated.
@@ -90,21 +81,21 @@ class UnconditionalGeneratorMixin(GeneratorMixin):
         Returns
         -------
         torch.LongTensor
-            Generated sequences of shape [B, T + max_new_tokens].
+            Generated sequences of shape [B, T + max_sequence_length].
         """
         # Ensure model is in eval mode for inference
         was_training = self.training
         self.eval()
 
         try:
-            batch_size = input_ids.shape[0]
-            device = input_ids.device
+            batch_size = prefix_input_ids.shape[0]
+            device = prefix_input_ids.device
 
             # Track generated sequences and whether each is finished
-            generated = input_ids.clone()
+            generated = prefix_input_ids.clone()
             finished = torch.zeros(batch_size, dtype=torch.bool, device=device)
 
-            for _ in range(max_new_tokens):
+            for _ in range(max_sequence_length):
                 # Get logits for next token
                 logits = self._get_model_logits(generated)
 
@@ -141,7 +132,7 @@ class UnconditionalGeneratorMixin(GeneratorMixin):
         temperature: float = 1.0,
         top_k: int | None = None,
         top_p: float | None = None,
-        seed: int | None = None,
+        generator: torch.Generator | None = None,
     ) -> list[torch.LongTensor]:
         """Generate multiple sequences using unconditional generation.
 
@@ -161,7 +152,7 @@ class UnconditionalGeneratorMixin(GeneratorMixin):
             If provided, only sample from top-k tokens.
         top_p : float | None, default=None
             If provided, use nucleus (top-p) unconditional generation. Should be in (0, 1].
-        seed : int | None, default=None
+        generator : torch.Generator | None, default=None
             Random seed for reproducible generation. If provided, creates generators for each sample.
 
         Returns
@@ -172,18 +163,10 @@ class UnconditionalGeneratorMixin(GeneratorMixin):
             size. Sequences are ordered such that all samples for the first input come first,
             followed by all samples for the second input, etc.
         """
-        device = input_ids.device
         batch_size = input_ids.shape[0]
 
         generated_sequences: list[torch.LongTensor] = []
-        for sample_idx in tqdm(range(num_samples), desc="Generating sequences", miniters=1, mininterval=0):
-            # Create generator from seed for each sample
-            generator = None
-            if seed is not None:
-                generator = torch.Generator(device=device)
-                generator.manual_seed(seed + sample_idx)
-
-            # Generate batch of sequences for this sample index
+        for _sample_idx in tqdm(range(num_samples), desc="Generating sequences", miniters=1, mininterval=0):
             generated_batch = self.generate(
                 input_ids=input_ids,
                 max_new_tokens=max_new_tokens,
@@ -200,10 +183,7 @@ class UnconditionalGeneratorMixin(GeneratorMixin):
         return generated_sequences
 
     @torch.inference_mode()
-    def _get_model_logits(
-        self: Hyformer,
-        input_ids: torch.LongTensor
-    ) -> tuple[torch.FloatTensor, list | None]:
+    def _get_model_logits(self: Hyformer, input_ids: torch.LongTensor) -> tuple[torch.FloatTensor, list | None]:
         """Get model logits for next token prediction.
 
         Works with Hyformer and other backbone models that follow the same interface.
@@ -242,6 +222,3 @@ class UnconditionalGeneratorMixin(GeneratorMixin):
             Number of layers in the model.
         """
         return len(self.blocks)
-
-
-# %%

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import torch
+
+from joint_improvement.utils.data.dataset import SequenceDataset
 
 from .base import BaseCollatorWithPadding
 
@@ -33,15 +36,16 @@ class LMCollator(BaseCollatorWithPadding):
         input_ids: torch.Tensor,
         attention_mask: torch.Tensor,
     ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
-        """Prepare labels for causal language modeling.
+        """Prepare labels and targets for causal language modeling.
 
         Labels are the same as input_ids (will be shifted internally during loss computation).
         Task token and padding are ignored in labels (-100).
+        Targets are extracted from batch if present, following the same convention as PredictionCollator.
 
         Parameters
         ----------
         batch : list[dict[str, Any]]
-            Original batch (unused, kept for interface consistency).
+            Original batch containing target values under TARGET_FIELD key (optional).
         input_ids : torch.Tensor
             Input token IDs tensor.
         attention_mask : torch.Tensor
@@ -50,7 +54,7 @@ class LMCollator(BaseCollatorWithPadding):
         Returns
         -------
         tuple[torch.Tensor | None, torch.Tensor | None]
-            Tuple of (labels, None) where labels are cloned input_ids.
+            Tuple of (labels, targets) where labels are cloned input_ids and targets is a tensor or None.
         """
         # Prepare labels (same as input_ids for causal LM, will be shifted in loss computation).
         # Critical convention: task token + padding tokens must be ignored by the loss.
@@ -60,4 +64,23 @@ class LMCollator(BaseCollatorWithPadding):
             labels[:, 0] = -100
         # Ignore padding tokens.
         labels = labels.masked_fill(attention_mask == 0, -100)
-        return labels, None
+
+        # Extract targets from batch (following PredictionCollator convention)
+        targets = [item.get(SequenceDataset.TARGET_FIELD) for item in batch]
+
+        targets_tensor: torch.Tensor | None = None
+        if any(t is not None for t in targets):
+            # Check if all targets are present
+            if not all(t is not None for t in targets):
+                raise ValueError(
+                    "Mixed batch with some samples having targets and others not. "
+                    "All samples in a batch must either have targets or not."
+                )
+            # Determine label dtype and prepare labels
+            targets_dtype = torch.long if isinstance(targets[0], (int, bool)) else torch.float32
+            targets_tensor = torch.tensor(np.array(targets), dtype=targets_dtype)
+            # Ensure targets are 2D: [batch_size, num_targets]
+            if len(targets_tensor.shape) == 1:
+                targets_tensor = targets_tensor.unsqueeze(1)
+
+        return labels, targets_tensor

@@ -16,8 +16,8 @@
   "compile": false,
   "allow_tf32": false,
   "tasks": {
-    "lm": 0.5,
-    "prediction": 0.5
+    "lm": 0.25,
+    "prediction": 0.75
   }
 }
 

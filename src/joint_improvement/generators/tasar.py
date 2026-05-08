@@ -48,26 +48,27 @@ class TasarMixin(GeneratorMixin):
         self, states: StateList, temperature: float = 1.0, top_k: int | None = None
     ) -> list[np.ndarray]:
         logits = self._get_model_logits(self._cast_to_tensor(states))
-        if temperature != 1.0:
-            logits = self._scale_logits(logits, temperature=temperature)
-        if top_k is not None:
-            logits = self._apply_top_k(logits, top_k=top_k)
+        logits = self._transform_logits(logits, temperature=temperature, top_k=top_k)
         log_probs = self._compute_log_probs(logits)
-        output_states: StateList = self._cast_to_states(log_probs.detach().cpu().numpy())
-        return output_states
+        return self._cast_to_states(log_probs.detach().cpu().numpy())
 
     def _child_transition_fn(
         self,
         state_action_pairs: list[tuple[StateTensor, int]],
         max_sequence_length: int,
         eos_token_id: int,
-        pad_token_id: int | None = None,
     ) -> list[tuple[StateTensor, bool]]:
         assert eos_token_id is not None, "EOS token ID must be provided."
         assert isinstance(eos_token_id, int), "EOS token ID must be an integer."
         new_states: list[tuple[StateTensor, bool]] = []
         for prefix, action in state_action_pairs:
-            new_ids = torch.cat([prefix, torch.tensor([action], dtype=torch.long, device=prefix.device)], dim=0)
+            new_ids = torch.cat(
+                [
+                    prefix,
+                    torch.tensor([action], dtype=torch.long, device=prefix.device),
+                ],
+                dim=0,
+            )
             is_leaf = (int(action) == int(eos_token_id)) or (new_ids.size(0) >= max_sequence_length)
             new_states.append((new_ids, bool(is_leaf)))
         return new_states
@@ -101,14 +102,14 @@ class TasarMixin(GeneratorMixin):
     def generate(
         self,
         prefix_input_ids: torch.LongTensor,
-        advantage_fn: Callable[[float], float],
         eos_token_id: int,
+        max_sequence_length: int = 128,
+        advantage_fn: Callable[[float], float] = lambda x: x,
         oracle_fn: Callable[[StateTensor], float] | None = None,
         temperature: float = 1.0,
         top_k: int | None = None,
         beam_width: int = 32,
         nucleus_top_p: float = 1.0,
-        max_sequence_length: int = 128,
         deterministic: bool = False,
         replan_steps: int = 10,
         rng: np.random.Generator | None = None,
@@ -127,14 +128,11 @@ class TasarMixin(GeneratorMixin):
             Maximum sequence length of the generated sequence.
         advantage_fn : Callable[[float], float]
             Function that calculates the advantage of a given prediction to be maximized.
-            The function should accept a float value and return a float value.
-            Example: lambda x: (x - target_value) ** 2.
         eos_token_id : int
             EOS token ID.
         oracle_fn : Optional[Callable[[torch.LongTensor], float]]
             Function that evaluates the leaf states (complete sequences) and returns a float
-            score. The function should accept a torch.LongTensor object and return a float value.
-            If None, the model predictions are used to calculate the advantage.
+            score. If None, the model predictions are used to calculate the advantage.
         temperature : float
             Temperature for the logits.
         top_k : Optional[int]
@@ -143,40 +141,32 @@ class TasarMixin(GeneratorMixin):
             Beam width for one round of SBS.
         nucleus_top_p : float
             Minimum nucleus (top-p) sampling parameter.
+        deterministic : bool
+            If True, perform deterministic beam search (no Gumbel noise).
         replan_steps : int
             Number of SBS rounds, where we update the log-probs after each round.
         rng : np.random.Generator | None, default=None
-            NumPy random number generator for reproducible sampling. If None, uses the global
-            NumPy random state (default).
+            NumPy random number generator for reproducible sampling.
 
         Returns
         -------
-        List[torch.LongTensor]
+        list[torch.LongTensor]
             List of generated sequences of shape (sequence_length,) for each round.
-
-        Raises
-        ------
-        AttributeError
-            If required instance attributes are not set.
-        RuntimeError
-            If model logits cannot be computed or sampling fails.
-
-        Notes
-        -----
-        Requires a `_get_model_logits` method to be implemented in the class.
 
         Examples
         --------
-        >>> # Reproducible sampling with seed
         >>> rng = np.random.default_rng(42)
         >>> samples = model.generate(..., rng=rng)
         """
-        # Ensure model is in eval mode for inference
         was_training = self.training
         self.eval()
 
         try:
-            child_log_probability_fn = self._build_fn(self._child_log_probability_fn, temperature=temperature, top_k=top_k)
+            child_log_probability_fn = self._build_fn(
+                self._child_log_probability_fn,
+                temperature=temperature,
+                top_k=top_k,
+            )
 
             child_transition_fn = self._build_fn(
                 self._child_transition_fn,
@@ -184,24 +174,29 @@ class TasarMixin(GeneratorMixin):
                 eos_token_id=eos_token_id,
             )
 
-            leaf_evaluation_fn = self._build_fn(self._leaf_evaluation_fn, advantage_fn=advantage_fn, oracle_fn=oracle_fn)
+            leaf_evaluation_fn = self._build_fn(
+                self._leaf_evaluation_fn,
+                advantage_fn=advantage_fn,
+                oracle_fn=oracle_fn,
+            )
 
             _sampler = self._get_sampler(
-                initial_states=self._cast_to_states(prefix_input_ids.unsqueeze(0)),  # equivalent to batch size == 1
+                initial_states=self._cast_to_states(prefix_input_ids.unsqueeze(0)),
                 child_log_probability_fn=child_log_probability_fn,
                 child_transition_fn=child_transition_fn,
                 leaf_evaluation_fn=leaf_evaluation_fn,
             )
 
             result = _sampler.perform_tasar(
-                beam_width=beam_width, nucleus_top_p=nucleus_top_p, replan_steps=replan_steps, deterministic=deterministic, rng=rng
+                beam_width=beam_width,
+                nucleus_top_p=nucleus_top_p,
+                replan_steps=replan_steps,
+                deterministic=deterministic,
+                rng=rng,
             )
 
-            generated = self._cast_tasar_result(result)
-
-            return generated
+            return self._cast_tasar_result(result)
         finally:
-            # Restore original training mode
             if was_training:
                 self.train()
 
@@ -233,7 +228,10 @@ class TasarMixinLegacy(TasarMixin):  # type: ignore[misc]
         **kwargs: Any,
     ) -> torch.Tensor:
         _logits_prediction = self.forward(
-            input_ids=input_ids, attention_mask=attention_mask, task="prediction", **kwargs
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            task="prediction",
+            **kwargs,
         )["logits"]
         if self.prediction_task_type == "classification":  # type: ignore[attr-defined]
             return torch.sigmoid(_logits_prediction)

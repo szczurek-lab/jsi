@@ -1,5 +1,4 @@
 import gc
-import json
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -16,9 +15,17 @@ from joint_improvement.utils import (
     PredictionCollator,
     LMCollator,
 )
-from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS
 from joint_improvement.utils.data.target_transforms import ZScoreScaler
 from joint_improvement.utils.memory import free_gpu_memory
+
+
+def filter_flat_generation_dict(d: dict, indices: Sequence[int]) -> dict:
+    """Keep only ``indices`` entries from each parallel list value in ``d``."""
+    out = dict(d)
+    for k, v in d.items():
+        if isinstance(v, list):
+            out[k] = [v[i] for i in indices]
+    return out
 
 
 def manual_docking_target_transform(target: np.ndarray) -> np.ndarray:
@@ -95,78 +102,6 @@ def load_docking_datasets(
     return datasets
 
 
-def save_solutions(
-    smiles: Sequence[str],
-    objective_values: Sequence[Sequence[float]],
-    out_dir: Path | None = None,
-    optimization_round: int | None = None,
-) -> None:
-    """Saves SMILES strings with their corresponding objective values to a JSON file.
-
-    Parameters
-    ----------
-    smiles : Sequence[str]
-        List of SMILES strings.
-    objective_values : Sequence[Sequence[float]]
-        List of objective value arrays, where each array contains [docking_score, sa, qed].
-    out_dir : Path | None, optional
-        Output directory to save the solutions file. If None, no file is saved.
-    optimization_round : int | None, optional
-        Optimization round number. If provided, solutions are stored per round.
-    """
-    if out_dir is None:
-        return
-
-    # Convert to lists and ensure they're the same length
-    smiles_list = list(smiles)
-    objective_values_list = [list(obj_vals) for obj_vals in objective_values]
-
-    if len(smiles_list) != len(objective_values_list):
-        raise ValueError(
-            f"Length mismatch: {len(smiles_list)} SMILES but {len(objective_values_list)} objective values"
-        )
-
-    # Validate that each objective value has exactly 3 components
-    for i, obj_vals in enumerate(objective_values_list):
-        if len(obj_vals) != 3:
-            raise ValueError(
-                f"Expected 3 objective values (docking_score, sa, qed) for SMILES {i}, "
-                f"but got {len(obj_vals)} values"
-            )
-
-    # Create current solutions data with explicit breakdown
-    current_solutions = [
-        {
-            "smiles": smi,
-            "docking_score": float(obj_vals[0]),
-            "sa": float(obj_vals[1]),
-            "qed": float(obj_vals[2]),
-        }
-        for smi, obj_vals in zip(smiles_list, objective_values_list, strict=True)
-    ]
-
-    solutions_file = out_dir / "solutions.json"
-    if solutions_file.exists():
-        with open(solutions_file) as f:
-            all_solutions = json.load(f)
-        if optimization_round is not None:
-            all_solutions[f"round_{optimization_round}"] = current_solutions
-        else:
-            # If no round specified, append to existing list or update
-            if isinstance(all_solutions, list):
-                all_solutions.extend(current_solutions)
-            else:
-                all_solutions["solutions"] = current_solutions
-    else:
-        if optimization_round is not None:
-            all_solutions = {f"round_{optimization_round}": current_solutions}
-        else:
-            all_solutions = current_solutions
-
-    with open(solutions_file, "w") as f:
-        json.dump(all_solutions, f, indent=2)
-
-
 @torch.no_grad()
 def calculate_model_predictions(
     solutions: Sequence[str],
@@ -213,14 +148,20 @@ def calculate_model_predictions(
 
 
 @torch.no_grad()
-def calculate_model_perplexity(
+def calculate_model_log_probs(
     solutions: Sequence[str],
     tokenizer: SMILESTokenizer,
     model: Hyformer,
     device: torch.device,
     batch_size: int = 64,
 ) -> np.ndarray:
-    """Calculates the model perplexity for the given solutions."""
+    """Compute per-sequence log-probabilities under the model's LM head.
+
+    Returns
+    -------
+    np.ndarray
+        Shape (n,) — sum of log p(x_t | x_{<t}) over non-padding tokens.
+    """
     dataset = SequenceDataset(sequences=solutions)
     dataloader = SequenceDataLoader(
         dataset=dataset,
@@ -243,72 +184,42 @@ def calculate_model_perplexity(
             attention_mask=batch_device.attention_mask,
             task=batch_device.task,
         )
-        logits = outputs.logits.detach().cpu().float()
-        labels = batch_device.labels.detach().cpu()
-        
-        logit_batches.append(logits)
-        label_batches.append(labels)
+        logit_batches.append(outputs.logits.detach().cpu().float())
+        label_batches.append(batch_device.labels.detach().cpu())
 
     if was_training:
         model.train()
 
     logits = torch.cat(logit_batches, dim=0)
     labels = torch.cat(label_batches, dim=0)
-    
-    # Calculate perplexity from logits
-    return _perplexity_from_logits(logits, labels)
+    return _log_probs_from_logits(logits, labels)
 
 
-def _perplexity_from_logits(logits: torch.Tensor, labels: torch.Tensor, ignore_index: int = -100) -> np.ndarray:
-    """Compute sequence-level perplexity from token logits.
-    
-    Based on the implementation from seqme (https://github.com/szczurek-lab/seqme).
-    
+def _log_probs_from_logits(logits: torch.Tensor, labels: torch.Tensor, ignore_index: int = -100) -> np.ndarray:
+    """Compute sequence-level sum of token log-probs.
+
     Parameters
     ----------
     logits : torch.Tensor
-        Float tensor of shape (batch, seq_len, vocab_size) with unnormalized scores.
+        Shape (batch, seq_len, vocab_size).
     labels : torch.Tensor
-        Long tensor of shape (batch, seq_len) with token ids used as targets.
-    ignore_index : int, optional
-        Index to ignore in the labels. Default is -100.
-        
+        Shape (batch, seq_len).
+    ignore_index : int
+        Token id to exclude (padding).
+
     Returns
     -------
     np.ndarray
-        Array of shape (batch,) with perplexity per sequence.
+        Shape (batch,) — sum of log p(x_t | x_{<t}) over non-padding tokens.
     """
-    if logits.ndim != 3:
-        raise ValueError(f"logits must have shape (batch, seq_len, vocab_size), got {logits.shape}")
-    if labels.ndim != 2:
-        raise ValueError(f"labels must have shape (batch, seq_len), got {labels.shape}")
-    if labels.shape[:2] != logits.shape[:2]:
-        raise ValueError(f"labels and logits must share (batch, seq_len), got {labels.shape} and {logits.shape}")
-    
-    # Log-softmax over the vocabulary for numerical stability
-    log_probs = torch.log_softmax(logits, dim=-1)  # (batch, seq_len, vocab)
-    
-    # Shift log_probs and labels by one for next token prediction
-    log_probs = log_probs[:, :-1, :].contiguous()
+    log_probs = torch.log_softmax(logits, dim=-1)          # (batch, seq_len, vocab)
+    log_probs = log_probs[:, :-1, :].contiguous()          # shift for next-token prediction
     labels = labels[:, 1:].contiguous()
-    
-    ppls = torch.zeros(log_probs.shape[0])
-    for idx, (log_prob, label) in enumerate(zip(log_probs, labels, strict=True)):
-        ppl = 0.0
-        n = 0
-        for lp, lab in zip(log_prob, label, strict=True):
-            if lab == ignore_index:
-                continue
-            n += 1
-            ppl += lp[lab].item()
-        if n > 0:
-            ppls[idx] = ppl / n
-        else:
-            ppls[idx] = float('inf')  # Handle empty sequence case
-    
-    ppls = torch.exp(-ppls)
-    
-    return ppls.cpu().numpy().astype(float)
+
+    token_lp = log_probs.gather(-1, labels.clamp(min=0).unsqueeze(-1)).squeeze(-1)  # (batch, seq_len-1)
+    mask = labels != ignore_index
+    seq_lp = (token_lp * mask.float()).sum(dim=-1)         # (batch,)
+    return seq_lp.cpu().numpy().astype(float)
 
 
 def free_memory(trainer: object):
@@ -325,4 +236,25 @@ def free_memory(trainer: object):
         torch.cuda.empty_cache()
         torch.cuda.synchronize()
         
+
+def calculate_log_chi_square_per_sample(log_prob: np.ndarray, log_prob_ref: np.ndarray) -> np.ndarray:
+    """Per-sample log chi-square: log((P(x_i)/Q(x_i) - 1)^2).
+
+    Suitable for selection via argmin — lower means more on-distribution under P
+    relative to Q. When P(x) ≈ Q(x) the value goes to -inf (chi-square → 0).
+
+    Parameters
+    ----------
+    log_prob : np.ndarray
+        Shape (n,) — log Q(x) for each sample.
+    log_prob_ref : np.ndarray
+        Shape (n,) — log P(x) for each sample.
+
+    Returns
+    -------
+    np.ndarray
+        Shape (n,).
+    """
+    log_ratio = log_prob_ref - log_prob  # log(P(x)/Q(x))
+    return 2.0 * np.log(np.abs(np.expm1(log_ratio)))
         

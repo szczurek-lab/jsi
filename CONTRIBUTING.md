@@ -5,7 +5,7 @@
 Run the setup script (creates environment, installs dependencies, and installs pre-commit hooks):
 
 ```bash
-scripts/setup_env.sh
+scripts/setup_env_mamba.sh
 ```
 
 If you prefer manual setup, ensure you have a Python environment with the dev extras installed:
@@ -24,7 +24,7 @@ Hooks run automatically on `git commit` for staged files. To run them manually:
 pre-commit run
 ```
 
-To run all hooks on all files (slower; includes pytest):
+To run all hooks on all files:
 
 ```bash
 pre-commit run --all-files
@@ -36,28 +36,6 @@ Ruff is the primary linter/formatter for this repo.
 ```bash
 ruff check --fix src/joint_improvement   # Auto-fix lint issues in src
 ruff format .                            # Format code (repo-wide)
-```
-
-### mypy (optional, non-blocking)
-We keep mypy lightweight and scoped to `src/joint_improvement`.
-
-Run via pre-commit (manual stage; does not run on normal commits):
-
-```bash
-pre-commit run mypy --all-files
-```
-
-Or run directly:
-
-```bash
-python -m mypy src/joint_improvement
-```
-
-### Tests
-Run the test suite:
-
-```bash
-pytest
 ```
 
 ## Notebooks
@@ -72,7 +50,7 @@ pre-commit run nbstripout
 1. Open an issue describing the change
 2. Create branch from `main`
 3. Make commits (run `pre-commit run` before each commit)
-4. Before pushing: `pre-commit run --all-files` (includes pytest)
+4. Before pushing: `pre-commit run --all-files`
 5. **Rebase on `main` BEFORE pushing:**
     ```
     git fetch origin

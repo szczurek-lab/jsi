@@ -24,9 +24,16 @@ import numpy as np
 
 # Import the module so `BeamLeaf` and `State` are available via `sbs`.
 import joint_improvement.generators.utils.gumbeldore.stochastic_beam_search as sbs
-from joint_improvement.generators.utils.gumbeldore.stochastic_beam_search import BeamLeaf, State
+from joint_improvement.generators.utils.gumbeldore.stochastic_beam_search import (
+    BeamLeaf,
+    State,
+)
 
-sys.setrecursionlimit(10000)  # Policy updates are performed recursively right now. Could be improved in the future.
+from ..linear_scheduler import LinearScheduler
+
+sys.setrecursionlimit(
+    10000
+)  # Policy updates are performed recursively right now. Could be improved in the future.
 
 
 def log_subtract(x: float, y: float) -> float:
@@ -45,8 +52,13 @@ def gumbel_log_survival(x):
     with np.errstate(divide="ignore"):
         y = np.exp(-x)
         result = np.where(
-            x >= 10,  # means that y < 1e-4 so O(y^6) <= 1e-24 so we can use series expansion
-            -x - y / 2 + y**2 / 24 - y**4 / 2880,  # + O(y^6), https://www.wolframalpha.com/input/?i=log(1+-+exp(-y))
+            x
+            >= 10,  # means that y < 1e-4 so O(y^6) <= 1e-24 so we can use series expansion
+            -x
+            - y / 2
+            + y**2 / 24
+            - y**4
+            / 2880,  # + O(y^6), https://www.wolframalpha.com/input/?i=log(1+-+exp(-y))
             np.log(-np.expm1(-np.exp(-x))),  # Hope for the best
         )
     return result
@@ -109,7 +121,9 @@ class _TrieNode:
         sbs_child_state_cache: Used for caching children's states when performing SBS incrementally.
     """
 
-    def __init__(self, parent: Optional["_TrieNode"], index_in_parent: int | None) -> None:
+    def __init__(
+        self, parent: Optional["_TrieNode"], index_in_parent: int | None
+    ) -> None:
         """Initializes a _TrieNode.
         Parameters:
             parent [Optional[_TrieNode]]: The parent of this node, or `None` if this node is the root.
@@ -164,9 +178,13 @@ class _TrieNode:
         if not self.parent:  # is the root.
             return
         if self.exhausted():
-            new_log_mass = -np.inf  # explicitly set the node's log_mass to -inf to prevent sampling from it again.
+            new_log_mass = (
+                -np.inf
+            )  # explicitly set the node's log_mass to -inf to prevent sampling from it again.
         else:
-            new_log_mass = log_subtract(self.parent.unsampled_log_masses[self.index_in_parent], log_mass)
+            new_log_mass = log_subtract(
+                self.parent.unsampled_log_masses[self.index_in_parent], log_mass
+            )
         self.parent.unsampled_log_masses[self.index_in_parent] = new_log_mass
         self.parent.mark_mass_sampled(log_mass)
 
@@ -208,20 +226,27 @@ class _TrieNode:
 
             # Compute the expected value of the parent node.
             if len(shared_parent_leaves) >= 2:
-                expectation_parent = gumbel_without_replacement_expectation(shared_parent_leaves, leaf_eval_fn)
+                expectation_parent = gumbel_without_replacement_expectation(
+                    shared_parent_leaves, leaf_eval_fn
+                )
 
                 shared_node_leaves = []
                 for beam_leaf in shared_parent_leaves:
                     if self in beam_leaf.state[0].ancestors:
                         shared_node_leaves.append(beam_leaf)
 
-                expectation_node = gumbel_without_replacement_expectation(shared_node_leaves, leaf_eval_fn)
+                expectation_node = gumbel_without_replacement_expectation(
+                    shared_node_leaves, leaf_eval_fn
+                )
                 # Compute the advantage and add it
-                self.parent.children_advantages[self.index_in_parent] = self.parent.children_advantages[
-                    self.index_in_parent
-                ] + advantage_constant * (expectation_node - expectation_parent)
+                self.parent.children_advantages[self.index_in_parent] = (
+                    self.parent.children_advantages[self.index_in_parent]
+                    + advantage_constant * (expectation_node - expectation_parent)
+                )
 
-        self.parent.obtain_locally_estimated_advantage(root_expectation, advantage_constant, beam_leaves, leaf_eval_fn)
+        self.parent.obtain_locally_estimated_advantage(
+            root_expectation, advantage_constant, beam_leaves, leaf_eval_fn
+        )
 
 
 class IncrementalSBS:
@@ -234,7 +259,9 @@ class IncrementalSBS:
         self,
         initial_states: list[sbs.State],
         child_log_probability_fn: Callable[[list[sbs.State]], list[np.ndarray]],
-        child_transition_fn: Callable[[list[tuple[sbs.State, int]]], list[tuple[sbs.State, bool]]],
+        child_transition_fn: Callable[
+            [list[tuple[sbs.State, int]]], list[tuple[sbs.State, bool]]
+        ],
         leaf_evaluation_fn: Callable[[sbs.State], float] | None = None,
         memory_aggressive: bool = False,
     ):
@@ -274,7 +301,7 @@ class IncrementalSBS:
         beam_width: int,
         num_rounds: int,
         log_prob_update_type: str = "reduce_mass",
-        advantage_constant: float = 1.0,
+        advantage_constant: LinearScheduler | float = 1.0,
         min_max_normalize_advantage: bool = False,
         expected_value_use_simple_mean: bool = False,
         use_pure_outcomes: bool = False,
@@ -292,8 +319,9 @@ class IncrementalSBS:
             num_rounds [int]: Number of SBS rounds, where we update the log-probs after each round.
             log_prob_update_type [str]: Must be "wor" (sample without replacement), "gumbeldore" (our method),
                 or "theory_gumbeldore" (locally estimated advantage with theoretical policy improvement)
-            advantage_constant [float]: "Sigma" in the paper. For policy_improvement, we update the logits by adding the normalized advantage
-                times `advantage_constant`. This should be tuned manually specifically to the problem at hand.
+            advantage_constant [LinearScheduler | float]: σ in the paper. Pass a float for a fixed value;
+                pass ``LinearScheduler`` with ``min_value``, ``max_value``, ``max_rounds``; each SBS round ``r``
+                uses ``get_value(r)`` (``max_rounds`` should match ``num_rounds``).
             min_max_normalize_advantage [bool]: If True, we perform a min max normalization on the advantages so that
                 the highest/lowest advantage is 1/-1.
             expected_value_use_simple_mean [bool]: If True, we do not compute the expected value using Gumbels and
@@ -311,27 +339,44 @@ class IncrementalSBS:
             min_nucleus_top_p [float]: If smaller than 1, couples SBS with Top-p (nucleus) sampling, where we
                 increase p linearly to 1 starting from `min_nucleus_top_p` over the rounds.
         """
-        leaves_batch: list[list[sbs.BeamLeaf]] = [[] for _ in range(len(self.root_nodes))]
+        leaves_batch: list[list[sbs.BeamLeaf]] = [
+            [] for _ in range(len(self.root_nodes))
+        ]
         # Optional parallel meta: per-leaf (round_idx, leaf_rank_in_round)
-        round_info_batch: list[list[tuple[int, int]]] = [[] for _ in range(len(self.root_nodes))]
+        round_info_batch: list[list[tuple[int, int]]] = [
+            [] for _ in range(len(self.root_nodes))
+        ]
 
         for round_idx in range(num_rounds):
-            # Check for each root node if its exhausted. If so, we won't search it again
-            unexhausted_root_idcs = [i for i, exhausted in enumerate(self.root_nodes_exhausted) if not exhausted]
+            if isinstance(advantage_constant, LinearScheduler):
+                _advantage_constant = advantage_constant.get_value(round_idx)
+            else:
+                _advantage_constant = float(advantage_constant)
+
+            unexhausted_root_idcs = [
+                i
+                for i, exhausted in enumerate(self.root_nodes_exhausted)
+                if not exhausted
+            ]
             root_nodes_to_search = [self.root_nodes[i] for i in unexhausted_root_idcs]
 
-            is_deterministic_round = True if perform_first_round_deterministic and round_idx == 0 else False
+            is_deterministic_round = (
+                True if perform_first_round_deterministic and round_idx == 0 else False
+            )
 
             top_p_round = (
                 1.0
                 if num_rounds == 1
-                else (1 - round_idx / (num_rounds - 1.0)) * min_nucleus_top_p + 1.0 * (round_idx / (num_rounds - 1.0))
+                else (1 - round_idx / (num_rounds - 1.0)) * min_nucleus_top_p
+                + 1.0 * (round_idx / (num_rounds - 1.0))
             )
             round_beam_leaves_batch = sbs.stochastic_beam_search(
                 child_log_probability_fn=self.wrap_child_log_probability_fn(
                     self.child_log_probability_fn, normalize_advantage_by_visit_count
                 ),
-                child_transition_fn=self.wrap_child_transition_fn(self.child_transition_fn, self.memory_aggressive),
+                child_transition_fn=self.wrap_child_transition_fn(
+                    self.child_transition_fn, self.memory_aggressive
+                ),
                 root_states=root_nodes_to_search,
                 beam_width=beam_width,
                 deterministic=is_deterministic_round,
@@ -344,11 +389,13 @@ class IncrementalSBS:
                 batch_idx = unexhausted_root_idcs[j]
                 # The first thing we do is that we compute the expected value of the outcome over the current policy
                 if not is_deterministic_round and log_prob_update_type == "gumbeldore":
-                    expected_outcome, outcomes, normalized_advantages = self.compute_expected_outcome(
-                        sbs_leaves=beam_leaves,
-                        simple_mean=expected_value_use_simple_mean,
-                        min_max_normalize_advantage=min_max_normalize_advantage,
-                        use_pure_outcomes=use_pure_outcomes,
+                    expected_outcome, outcomes, normalized_advantages = (
+                        self.compute_expected_outcome(
+                            sbs_leaves=beam_leaves,
+                            simple_mean=expected_value_use_simple_mean,
+                            min_max_normalize_advantage=min_max_normalize_advantage,
+                            use_pure_outcomes=use_pure_outcomes,
+                        )
                     )
                 # here we replace the beam leaf state consisting of (_TrieNode, sbs.State) tuples
                 # to only contain the sbs.State
@@ -366,14 +413,16 @@ class IncrementalSBS:
                     if not is_deterministic_round:
                         if log_prob_update_type == "gumbeldore":
                             # Compute \sigma(x) = c * x
-                            leaf_node.add_simple_advantage(advantage_constant * normalized_advantages[i])
+                            leaf_node.add_simple_advantage(
+                                _advantage_constant * normalized_advantages[i]
+                            )
                         elif log_prob_update_type == "theory_gumbeldore":
                             root_expectation = gumbel_without_replacement_expectation(
                                 beam_leaves, self.leaf_evaluation_fn
                             )
                             leaf_node.obtain_locally_estimated_advantage(
                                 root_expectation,
-                                advantage_constant,
+                                _advantage_constant,
                                 beam_leaves,
                                 self.leaf_evaluation_fn,
                             )
@@ -382,7 +431,9 @@ class IncrementalSBS:
                     # Store round info in the same order
                     round_info_batch[batch_idx].append((round_idx, i))
                 leaves_batch[batch_idx].extend(client_beam_leaves)
-                self.root_nodes_exhausted[batch_idx] = self.root_nodes[batch_idx][0].exhausted()
+                self.root_nodes_exhausted[batch_idx] = self.root_nodes[batch_idx][
+                    0
+                ].exhausted()
 
         if return_round_info:
             return leaves_batch, round_info_batch
@@ -420,7 +471,9 @@ class IncrementalSBS:
         """
         # We need the log-probs, gumbels and outcomes for each leaf
         log_probs = np.array([leaf.log_probability for leaf in sbs_leaves])
-        outcomes = np.array([self.leaf_evaluation_fn(leaf.state[1]) for leaf in sbs_leaves])
+        outcomes = np.array(
+            [self.leaf_evaluation_fn(leaf.state[1]) for leaf in sbs_leaves]
+        )
         min_outcome = np.min(outcomes)
         max_outcome = np.max(outcomes)
         if simple_mean:
@@ -432,7 +485,9 @@ class IncrementalSBS:
             log_probs = log_probs[:-1]
             _outcomes = outcomes[:-1]
             # See Appendix C "Numerical stability of importance weights" in SBS paper
-            importance_weights = np.exp(log_probs - gumbel_log_survival(kappa - log_probs))
+            importance_weights = np.exp(
+                log_probs - gumbel_log_survival(kappa - log_probs)
+            )
             if normalize_importance_weights:
                 importance_weights = importance_weights / np.sum(importance_weights)
             expected_outcome = float(np.sum(importance_weights * _outcomes))
@@ -459,7 +514,9 @@ class IncrementalSBS:
         ) -> list[np.ndarray]:
             """Computes child probabilities while updating the trie."""
             results = [None] * len(node_state_tuples)
-            unexpanded_client_states = []  # States for which we haven't computed log probs yet
+            unexpanded_client_states = (
+                []
+            )  # States for which we haven't computed log probs yet
             unexpanded_indices = []  # Corresponding to index in `node_state_tuples`
 
             for i, (node, client_state) in enumerate(node_state_tuples):
@@ -474,7 +531,9 @@ class IncrementalSBS:
                     # the conditional log probs and then normalize them again
                     advantages = node.children_advantages
                     if normalize_advantage_by_visit_count:
-                        advantages = node.children_advantages / node.children_visit_counts
+                        advantages = (
+                            node.children_advantages / node.children_visit_counts
+                        )
 
                     # Add advantage
                     log_unnormalized = node.unsampled_log_masses + advantages
@@ -490,9 +549,13 @@ class IncrementalSBS:
                     results[i] = log_probs
                     # also set the log probs on the node for which we computed them
                     node = node_state_tuples[i][0]
-                    node.unsampled_log_masses = log_probs + node.initial_log_mass_if_not_sampled()
+                    node.unsampled_log_masses = (
+                        log_probs + node.initial_log_mass_if_not_sampled()
+                    )
                     node.children_advantages = np.zeros(len(node.unsampled_log_masses))
-                    node.children_visit_counts = np.full(len(node.unsampled_log_masses), 1e-8)
+                    node.children_visit_counts = np.full(
+                        len(node.unsampled_log_masses), 1e-8
+                    )
 
             return typing.cast("list[np.ndarray]", results)
 
@@ -506,28 +569,43 @@ class IncrementalSBS:
         list[tuple[tuple[_TrieNode, sbs.State], bool]],
     ]:
         def wrapper_child_transition_fn(
-            node_state_action_index_pairs: list[tuple[tuple[_TrieNode, sbs.State], int]],
+            node_state_action_index_pairs: list[
+                tuple[tuple[_TrieNode, sbs.State], int]
+            ],
         ) -> list[tuple[tuple[_TrieNode, sbs.State], bool]]:
             """Computes child states while updating the trie."""
             results = [None] * len(node_state_action_index_pairs)
-            unexpanded_client_state_index_pairs = []  # States for which we haven't computed the transition yet
-            unexpanded_indices = []  # Corresponding to index in `node_state_action_index_pairs`
+            unexpanded_client_state_index_pairs = (
+                []
+            )  # States for which we haven't computed the transition yet
+            unexpanded_indices = (
+                []
+            )  # Corresponding to index in `node_state_action_index_pairs`
 
-            for i, ((node, client_state), child_index) in enumerate(node_state_action_index_pairs):
+            for i, ((node, client_state), child_index) in enumerate(
+                node_state_action_index_pairs
+            ):
                 # Initialize children structures if needed. We can be sure that `unsampled_log_masses` is not None
                 if node.children is None:
                     num_children = len(node.unsampled_log_masses)
                     node.children = [None] * num_children
                     node.sbs_child_state_cache = [None] * num_children
 
-                if node.children[child_index] is None or node.sbs_child_state_cache[child_index] is None:
+                if (
+                    node.children[child_index] is None
+                    or node.sbs_child_state_cache[child_index] is None
+                ):
                     # The child has not been created before, or there is no entry for the child in the sbs cache.
                     # The latter only happens in memory_aggressive mode
-                    unexpanded_client_state_index_pairs.append((client_state, child_index))
+                    unexpanded_client_state_index_pairs.append(
+                        (client_state, child_index)
+                    )
                     unexpanded_indices.append(i)
                 else:
                     # There already is a child which we can use.
-                    child_client_state, child_is_leaf = node.sbs_child_state_cache[child_index]
+                    child_client_state, child_is_leaf = node.sbs_child_state_cache[
+                        child_index
+                    ]
                     node.children[child_index].advantage_touched_flag = False
                     results[i] = (
                         (node.children[child_index], child_client_state),
@@ -536,8 +614,12 @@ class IncrementalSBS:
 
             # Use client's child_transition_fn to get child client states
             if unexpanded_client_state_index_pairs:
-                client_fn_results = child_transition_fn(unexpanded_client_state_index_pairs)
-                for i, (child_client_state, child_is_leaf) in zip(unexpanded_indices, client_fn_results):
+                client_fn_results = child_transition_fn(
+                    unexpanded_client_state_index_pairs
+                )
+                for i, (child_client_state, child_is_leaf) in zip(
+                    unexpanded_indices, client_fn_results
+                ):
                     (node, _), child_index = node_state_action_index_pairs[i]
                     child_node = node.children[child_index]
                     if node.children[child_index] is None:
@@ -561,6 +643,8 @@ class IncrementalSBS:
                     if node.parent is not None:
                         node.parent.sbs_child_state_cache[node.index_in_parent] = None
 
-            return typing.cast("list[tuple[tuple[_TrieNode, sbs.State], bool]]", results)
+            return typing.cast(
+                "list[tuple[tuple[_TrieNode, sbs.State], bool]]", results
+            )
 
         return wrapper_child_transition_fn
