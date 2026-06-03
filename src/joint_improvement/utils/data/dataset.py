@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -11,7 +10,7 @@ from torch.utils.data import Dataset
 from joint_improvement.utils.config import BaseConfig
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
 
 @dataclass
@@ -83,7 +82,7 @@ class SequenceDataset(Dataset):
             raise ValueError("`sequences` and `targets` must have the same length.")
 
         self._sequences = list(sequences)
-        self._targets = list(targets) if targets is not None else None
+        self._targets = np.asarray(targets) if targets is not None else None
         self.transforms = transforms
         self.target_transforms = target_transforms
 
@@ -99,12 +98,12 @@ class SequenceDataset(Dataset):
         return self._sequences
 
     @property
-    def targets(self) -> list[float | int] | None:
+    def targets(self) -> np.ndarray | None:
         """Return the targets.
 
         Returns
         -------
-        list[float | int] | None
+        np.ndarray | None
             Targets, or None if no targets are loaded.
         """
         return self._targets
@@ -136,9 +135,7 @@ class SequenceDataset(Dataset):
 
         """
         sequence = self._sequences[index]
-        target: float | int | None = (
-            self._targets[index] if self._targets is not None else None
-        )
+        target: float | int | None = self._targets[index] if self._targets is not None else None
 
         if self.transforms is not None:
             for transform in self.transforms:
@@ -180,32 +177,20 @@ class SequenceDataset(Dataset):
         3
 
         >>> # Multi-target regression
-        >>> dataset = SequenceDataset(
-        ...     sequences=["ABC"],
-        ...     targets=[[1.0, 2.0, 3.0]]
-        ... )
+        >>> dataset = SequenceDataset(sequences=["ABC"], targets=[[1.0, 2.0, 3.0]])
         >>> dataset.append(sequences=["DEF"], targets=[[4.0, 5.0, 6.0]])
         """
-        new_sequences = (
-            sequences.tolist() if isinstance(sequences, np.ndarray) else list(sequences)
-        )
+        new_sequences = sequences.tolist() if isinstance(sequences, np.ndarray) else list(sequences)
         self._sequences.extend(new_sequences)
         if self._targets is not None and targets is not None:
-            new_targets = (
-                targets.tolist() if isinstance(targets, np.ndarray) else list(targets)
-            )
-            assert len(new_sequences) == len(
-                new_targets
-            ), "`sequences` and `targets` must have the same length."
-            # Check if targets are sequences (multi-target case)
-            if new_targets and isinstance(new_targets[0], Sequence):
-                assert isinstance(
-                    self._targets[0], Sequence
-                ), "Cannot mix scalar and sequence targets."
-                assert len(new_targets[0]) == len(
-                    self._targets[0]
-                ), "`targets` must have the same shape as the existing targets."
-            self._targets.extend(new_targets)  # type: ignore[arg-type]
+            new_targets_arr = np.asarray(targets)
+            assert len(new_sequences) == len(new_targets_arr), "`sequences` and `targets` must have the same length."
+            if new_targets_arr.ndim > 1:
+                assert self._targets.ndim > 1, "Cannot mix scalar and array targets."
+                assert new_targets_arr.shape[1:] == self._targets.shape[1:], (
+                    "`targets` must have the same shape as the existing targets."
+                )
+            self._targets = np.concatenate([self._targets, new_targets_arr])
 
     @classmethod
     def from_config(
@@ -246,8 +231,7 @@ class SequenceDataset(Dataset):
         target_transforms = None
         if config.target_transforms:
             target_transforms = [
-                create_target_transform(transform_config)
-                for transform_config in config.target_transforms
+                create_target_transform(transform_config) for transform_config in config.target_transforms
             ]
 
         return cls(

@@ -77,7 +77,9 @@ def load_npz_data(
         arr = data[target_key]
         if verbose:
             logger.info(f"Loaded '{target_key}': length={len(arr)}, dtype={arr.dtype}, shape={arr.shape}")
-        result[target_key] = arr.tolist()
+        # Keep as numpy array (not list) so forked DataLoader workers read from a C buffer
+        # rather than Python objects, avoiding copy-on-write page faults under high worker counts.
+        result[target_key] = arr
 
     # Load additional keys
     for key_name in additional_keys.keys():
