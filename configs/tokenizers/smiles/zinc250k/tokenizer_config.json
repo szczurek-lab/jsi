@@ -10,7 +10,8 @@
     "mlm": "<mlm>",
     "physchem": "<physchem>",
     "prediction": "<prediction>",
-    "rl": "<rl>"
+    "rl": "<rl>",
+    "prediction_plus_adv": "<prediction_plus_env>"
   },
   "additional_special_tokens": []
 }

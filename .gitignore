@@ -239,5 +239,9 @@ tmp/
 # scratch
 scratch/
 
+# models
+model_to_server/
+
 # logs
 logs/
+model_to_server/model.pt

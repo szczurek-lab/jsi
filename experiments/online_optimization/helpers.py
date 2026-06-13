@@ -46,9 +46,7 @@ def inverse_docking_target_transform(target: np.ndarray) -> np.ndarray:
     )
 
 
-def load_docking_dataset(
-    dataset_config_path: Path, config_dump_dir: Path | None = None
-) -> SequenceDataset:
+def load_docking_dataset(dataset_config_path: Path, config_dump_dir: Path | None = None) -> SequenceDataset:
     """Load a single docking dataset from configuration file and apply the docking target transform."""
     dataset = load_dataset(dataset_config_path, config_dump_dir)
     dataset.target_transforms = [docking_target_transform]
@@ -58,8 +56,6 @@ def load_docking_dataset(
 def get_optimization_threshold(target: str) -> float:
     """Returns the optimization threshold for the given target."""
     return DOCKING_THRESHOLDS[target]
-
-
 
 
 def calculate_optimization_metrics(
@@ -76,9 +72,7 @@ def calculate_optimization_metrics(
     intdiv1 = calculate_intdiv1(smiles)
     qed_scores = calculate_qed_batch(smiles)
     sa_scores = calculate_sa_batch(smiles)
-    hit_ratio_no_constraints = calculate_hit_ratio(
-        objective_scores=objective_scores, objective_threshold=threshold
-    )
+    hit_ratio_no_constraints = calculate_hit_ratio(objective_scores=objective_scores, objective_threshold=threshold)
     hit_ratio = calculate_hit_ratio(
         objective_scores=objective_scores,
         objective_threshold=threshold,
@@ -88,9 +82,7 @@ def calculate_optimization_metrics(
     normalized_docking_scores = -objective_scores / 20
     normalized_sa_scores = (10 - sa_scores) / 9
     normalized_qed_scores = qed_scores
-    hv, r2 = calculate_hypervolume(
-        normalized_docking_scores, normalized_qed_scores, normalized_sa_scores, smiles
-    )
+    hv, r2 = calculate_hypervolume(normalized_docking_scores, normalized_qed_scores, normalized_sa_scores, smiles)
     current_metrics = {
         "intdiv1": float(intdiv1),
         "hit_ratio_no_constraints": float(hit_ratio_no_constraints),
@@ -126,7 +118,7 @@ def save_solutions(
     optimization_round: int | None = None,
 ) -> None:
     """Saves SMILES strings with their corresponding objective values to a JSON file.
-    
+
     Parameters
     ----------
     smiles : Sequence[str]
@@ -154,8 +146,7 @@ def save_solutions(
     for i, obj_vals in enumerate(objective_values_list):
         if len(obj_vals) != 3:
             raise ValueError(
-                f"Expected 3 objective values (docking_score, sa, qed) for SMILES {i}, "
-                f"but got {len(obj_vals)} values"
+                f"Expected 3 objective values (docking_score, sa, qed) for SMILES {i}, but got {len(obj_vals)} values"
             )
 
     # Create current solutions data with explicit breakdown
@@ -223,4 +214,3 @@ def calculate_regression_metrics(
             json.dump(all_metrics, f, indent=2)
 
     return current_metrics
-

@@ -1,0 +1,7 @@
+{
+    "data_path": "data/zinc250k_envs/docking/5ht1b/seed_1/test_envs.npz",
+    "sequence_key": "sequence",
+    "target_key": "target",
+    "transforms": null,
+    "target_transforms": null
+}

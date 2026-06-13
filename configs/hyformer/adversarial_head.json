@@ -1,0 +1,29 @@
+{
+  "vocab_size": 72,
+  "d_model": 512,
+  "n_heads": 8,
+  "n_layers": 8,
+  "max_seq_len": 128,
+  "attn_dropout_p": 0.0,
+  "rms_norm_eps": 1e-5,
+
+  "num_prediction_tasks": 1,
+  "prediction_task_type": "regression",
+  "predictor_dropout_p": 0.0,
+  "predictor_head_depth": 2,
+  "predictor_head_act_fn": "gelu",
+
+  "adversarial_heads": [
+      {
+          "name": "env_target", 
+          "hidden_dim": 128, 
+          "num_tasks": 1, 
+          "dropout_p": 0.0, 
+          "task_type": "binary_classification", 
+          "head_depth": 1, 
+          "head_act_fn": "gelu", 
+          "lambda": 100.0
+      }
+  ],
+  "generator_type": "gumbeldore"
+}

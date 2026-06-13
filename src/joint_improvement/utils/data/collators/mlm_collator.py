@@ -146,7 +146,7 @@ class MLMCollator(BaseCollatorWithPadding):
         batch: list[dict[str, Any]],
         input_ids: torch.Tensor,
         attention_mask: torch.Tensor,
-    ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, None]:
         """Prepare labels for masked language modeling.
 
         Applies BERT-style masking to input_ids (in place) and prepares labels.
@@ -166,4 +166,4 @@ class MLMCollator(BaseCollatorWithPadding):
             Tuple of (labels, None) where labels have -100 for non-masked positions.
         """
         labels = self._mask_tokens(input_ids, attention_mask)
-        return labels, None
+        return labels, None, None

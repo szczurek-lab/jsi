@@ -12,12 +12,13 @@ if TYPE_CHECKING:
 
 from loguru import logger
 
-from joint_improvement.hyformer import Hyformer, HyformerConfig
+from joint_improvement.hyformer_adv_head import Hyformer, HyformerConfig
 from joint_improvement.tokenizers import SMILESTokenizer, SMILESTokenizerConfig
 from joint_improvement.trainers.multitask import MultiTaskTrainer, TrainerConfig
 from joint_improvement.utils import (
     LMCollator,
     MLMCollator,
+    PredictionAdversarialCollator,
     PredictionCollator,
     SequenceDataLoader,
     SequenceDataset,
@@ -55,6 +56,7 @@ def load_model(
     config_dump_dir = Path(config_dump_dir) if config_dump_dir is not None else None
 
     config = HyformerConfig.from_pretrained(model_config)
+    print(config)
 
     if config_dump_dir is not None:
         dump_configs(config_dump_dir, {"model_config": config})
@@ -99,29 +101,44 @@ def load_tokenizer(tokenizer_config: Path, config_dump_dir: Path | None = None) 
     return tokenizer
 
 
-def load_dataset(dataset_config_path: Path, config_dump_dir: Path | None = None) -> SequenceDataset:
-    """Load a single dataset from configuration file.
+# def load_dataset(dataset_config_path: Path, config_dump_dir: Path | None = None) -> SequenceDataset:
+#     """Load a single dataset from configuration file.
 
-    Parameters
-    ----------
-    dataset_config_path : Path
-        Path to SequenceDatasetConfig JSON file.
-    config_dump_dir : Path, optional
-        Directory to save configuration for reproducibility. If provided,
-        saves the loaded dataset configuration as dataset_config.json in this directory.
+#     Parameters
+#     ----------
+#     dataset_config_path : Path
+#         Path to SequenceDatasetConfig JSON file.
+#     config_dump_dir : Path, optional
+#         Directory to save configuration for reproducibility. If provided,
+#         saves the loaded dataset configuration as dataset_config.json in this directory.
 
-    Returns
-    -------
-    SequenceDataset
-        Loaded dataset.
-    """
-    config = SequenceDatasetConfig.from_pretrained(dataset_config_path)
+#     Returns
+#     -------
+#     SequenceDataset
+#         Loaded dataset.
+#     """
+#     config = SequenceDatasetConfig.from_pretrained(dataset_config_path)
 
+#     if config_dump_dir is not None:
+#         dump_configs(config_dump_dir, {"dataset_config": config})
+
+#     dataset = SequenceDataset.from_config(config)
+#     return dataset
+
+
+def load_dataset(
+    config_path: Path, config_dump_dir: Path | None = None, fit_stats: dict[str, Any] | None = None
+) -> SequenceDataset:
+    """Helper function to load a config file and instantiate the SequenceDataset."""
+    # 1. Load your configuration object (adjust this line to match your actual config loader)
+    config = SequenceDatasetConfig.from_json(config_path)
+
+    # Optional: if you still want to dump the config somewhere
     if config_dump_dir is not None:
-        dump_configs(config_dump_dir, {"dataset_config": config})
+        config.dump(config_dump_dir / config_path.name)
 
-    dataset = SequenceDataset.from_config(config)
-    return dataset
+    # 2. Pass the fit_stats down to the automated classmethod
+    return SequenceDataset.from_config(config, fit_stats=fit_stats)
 
 
 def create_dataloader(
@@ -161,9 +178,10 @@ def create_dataloader(
         collator = MLMCollator(tokenizer=tokenizer)
     elif task_name == "prediction":
         collator = PredictionCollator(tokenizer=tokenizer)
+    elif task_name == "prediction_plus_adv":
+        collator = PredictionAdversarialCollator(tokenizer=tokenizer)
     else:
-        raise ValueError(f"Unknown task: {task_name}. Must be 'lm', 'mlm' or 'prediction'.")
-
+        raise ValueError(f"Unknown task: {task_name}. Must be 'lm', 'mlm', 'prediction' or 'prediction_plus_adv'.")
     return SequenceDataLoader(
         dataset=dataset,
         collator=collator,

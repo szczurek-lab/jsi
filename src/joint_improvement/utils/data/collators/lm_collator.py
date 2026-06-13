@@ -32,7 +32,7 @@ class LMCollator(BaseCollatorWithPadding):
         batch: list[dict[str, Any]],
         input_ids: torch.Tensor,
         attention_mask: torch.Tensor,
-    ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, None]:
         """Prepare labels for causal language modeling.
 
         Labels are the same as input_ids (will be shifted internally during loss computation).

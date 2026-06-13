@@ -53,3 +53,6 @@ export QUICKVINA2_GPU_BINARY=/full/path/to/QuickVina2-GPU-2-1
 python -c "from joint_improvement.utils.chemistry.docking import calculate_docking; print(calculate_docking('CCO', target='braf', device='gpu'))"
 ```
 
+### Notes
+Adversarial head name -> Adversarial target name
+

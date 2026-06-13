@@ -6,7 +6,7 @@ from torch.utils.data import DataLoader
 
 if TYPE_CHECKING:
     from .collators import BaseCollatorWithPadding
-    from .dataset import SequenceDataset
+    from .dataset_envs import SequenceDataset
 
 
 class SequenceDataLoader(DataLoader):

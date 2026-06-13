@@ -35,7 +35,7 @@ class PredictionCollator(BaseCollatorWithPadding):
         batch: list[dict[str, Any]],
         input_ids: torch.Tensor,
         attention_mask: torch.Tensor,
-    ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, None]:
         """Prepare targets for prediction tasks.
 
         Extracts target values from batch and converts them to tensors.
@@ -73,4 +73,4 @@ class PredictionCollator(BaseCollatorWithPadding):
             if len(targets_tensor.shape) == 1:
                 targets_tensor = targets_tensor.unsqueeze(1)
 
-        return None, targets_tensor
+        return None, targets_tensor, None

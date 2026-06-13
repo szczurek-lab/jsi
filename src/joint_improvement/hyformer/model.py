@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from .config import HyformerConfig
@@ -112,7 +113,7 @@ class Hyformer(PretrainedMixin, nn.Module):
         task: str,
         attention_mask: torch.Tensor | None = None,
         labels: torch.Tensor | None = None,
-        targets: torch.Tensor | None = None
+        targets: torch.Tensor | None = None,
     ) -> ModelOutput:
         """
         Forward pass through the model.
@@ -150,9 +151,7 @@ class Hyformer(PretrainedMixin, nn.Module):
 
         """
         if task not in self.heads:
-            raise ValueError(
-                f"Unknown task '{task}'. Available heads: {list(self.heads.keys())}"
-            )
+            raise ValueError(f"Unknown task '{task}'. Available heads: {list(self.heads.keys())}")
 
         B, T = input_ids.shape
         is_causal = task == "lm"
@@ -164,26 +163,28 @@ class Hyformer(PretrainedMixin, nn.Module):
 
         if task == "prediction":
             pooled = x[:, 0, :]
-            logits = self.heads[task](
-                pooled
-            )
+            logits = self.heads[task](pooled)
         else:
-            logits = self.heads[task](
-                x
-            )
+            logits = self.heads[task](x)
 
         # Compute loss if labels/targets provided
         loss = None
         if task == "prediction":
             if targets is not None:
                 if self.num_prediction_tasks is None:
-                    raise ValueError(
-                        "num_prediction_tasks must be set for prediction task"
-                    )
+                    raise ValueError("num_prediction_tasks must be set for prediction task")
                 if self.prediction_task_type is None:
-                    raise ValueError(
-                        "prediction_task_type must be set for prediction task "
-                    )
+                    raise ValueError("prediction_task_type must be set for prediction task ")
+                # if self.prediction_task_type == "multiclass_classification":
+                #     loss = compute_prediction_loss(
+                #         logits,
+                #         targets,
+                #         ignore_index=-1,
+                #         reduction="mean",
+                #         prediction_task_type=self.prediction_task_type,
+                #         weight=torch.load("class_weights.pt").to("cuda:0")
+                #     )
+                # else:
                 loss = compute_prediction_loss(
                     logits,
                     targets,
@@ -207,12 +208,45 @@ class Hyformer(PretrainedMixin, nn.Module):
             extras=extras,
         )
 
-    @torch.inference_mode()
-    def predict(
+    def log_likelihood(
         self,
         input_ids: torch.Tensor,
-        attention_mask: torch.Tensor
+        attention_mask: torch.Tensor,
     ) -> torch.Tensor:
+        """Compute the log-likelihood of the input tokens.
+
+        Parameters
+        ----------
+        input_ids: torch.Tensor
+            Input token IDs of shape [B, T].
+        attention_mask: torch.Tensor
+            Attention mask of shape [B, T].
+        """
+        logits = self.forward(input_ids=input_ids, attention_mask=attention_mask, task="lm").logits
+        log_probs = logits.log_softmax(dim=2)[:, :-1, :]  # [B, T-1, V]
+        labels = input_ids[:, 1:].contiguous()  # [B, T-1]
+
+        # Start from attention mask (exclude padding) then additionally ignore:
+        # - BOS token (always first token after the prepended task token)
+        # - task token id (defensive: if present in labels due to custom formatting)
+        # - pad token id (defensive: if attention_mask is inconsistent)
+        loss_mask = attention_mask[:, 1:].contiguous().to(dtype=log_probs.dtype)  # [B, T-1]
+        if loss_mask.size(1) > 0:
+            loss_mask[:, 0] = 0.0  # ignore BOS label at position 0
+
+        task_token_ids = input_ids[:, 0:1]  # [B, 1]
+        loss_mask = loss_mask * (labels != task_token_ids).to(dtype=loss_mask.dtype)
+
+        pad_positions = attention_mask == 0
+        if bool(pad_positions.any()):
+            pad_token_id = int(input_ids.masked_select(pad_positions)[0].item())
+            loss_mask = loss_mask * (labels != pad_token_id).to(dtype=loss_mask.dtype)
+
+        nll_per_token = F.nll_loss(log_probs.transpose(1, 2), labels, reduction="none")  # [B, T-1]
+        return -(nll_per_token * loss_mask).sum(dim=1)
+
+    @torch.inference_mode()
+    def predict(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
         """Run the prediction head and return post-processed predictions.
 
         Returns
@@ -222,15 +256,11 @@ class Hyformer(PretrainedMixin, nn.Module):
             - binary_classification / multilabel_classification: sigmoid(logits)
         """
         if "prediction" not in self.heads:
-            raise ValueError(
-                "Prediction head is not enabled (missing heads['prediction'])."
-            )
+            raise ValueError("Prediction head is not enabled (missing heads['prediction']).")
         if self.prediction_task_type is None:
             raise ValueError("prediction_task_type must be set to use predict().")
 
-        logits = self.forward(
-            input_ids=input_ids, attention_mask=attention_mask, task="prediction"
-        ).logits
+        logits = self.forward(input_ids=input_ids, attention_mask=attention_mask, task="prediction").logits
 
         if self.prediction_task_type == "regression":
             return logits
@@ -240,8 +270,7 @@ class Hyformer(PretrainedMixin, nn.Module):
         ):
             return torch.sigmoid(logits)
         raise ValueError(
-            "prediction_task_type must be one of "
-            "'regression', 'binary_classification', 'multilabel_classification'."
+            "prediction_task_type must be one of 'regression', 'binary_classification', 'multilabel_classification'."
         )
 
     def _init_weights(self) -> None:
@@ -332,15 +361,11 @@ class Hyformer(PretrainedMixin, nn.Module):
 
             HyformerClass = type("Hyformer", (UnconditionalGeneratorMixin, cls), {})
             return HyformerClass(**init_kwargs)
+
         elif generator_type == "tasar":
             from joint_improvement.generators import TasarMixin
 
             HyformerClass = type("Hyformer", (TasarMixin, cls), {})
-            return HyformerClass(**init_kwargs)
-        elif generator_type == "tasar_legacy":
-            from joint_improvement.generators import TasarMixinLegacy
-
-            HyformerClass = type("Hyformer", (TasarMixinLegacy, cls), {})
             return HyformerClass(**init_kwargs)
 
         elif generator_type == "gumbeldore":

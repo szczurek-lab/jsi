@@ -103,15 +103,11 @@ def compute_binary_classification_loss(
     # If all valid, compute loss directly
     if is_valid.all():
         B = logits.shape[0]
-        return F.binary_cross_entropy_with_logits(
-            logits.reshape(B), targets.reshape(B), reduction=reduction
-        )
+        return F.binary_cross_entropy_with_logits(logits.reshape(B), targets.reshape(B), reduction=reduction)
 
     # Otherwise, mask invalid entries
     targets_filled = torch.where(is_valid, targets, torch.zeros_like(targets))
-    per_sample = F.binary_cross_entropy_with_logits(
-        logits.squeeze(-1), targets_filled.squeeze(-1), reduction="none"
-    )
+    per_sample = F.binary_cross_entropy_with_logits(logits.squeeze(-1), targets_filled.squeeze(-1), reduction="none")
 
     if reduction == "none":
         return torch.where(is_valid.squeeze(-1), per_sample, torch.full_like(per_sample, float("nan")))
@@ -168,10 +164,7 @@ def compute_multilabel_classification_loss(
 
 
 def compute_regression_loss(
-    logits: torch.Tensor,
-    targets: torch.Tensor,
-    reduction: str = "mean",
-    ignore_index: int = -1
+    logits: torch.Tensor, targets: torch.Tensor, reduction: str = "mean", ignore_index: int = -1
 ) -> torch.Tensor:
     """Masked MSE regression loss.
 
@@ -214,20 +207,95 @@ def compute_regression_loss(
     raise ValueError(f"Unsupported reduction: {reduction}. Choose from 'mean', 'sum', 'none'")
 
 
+def compute_multiclass_classification_loss(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    reduction: str = "mean",
+    ignore_index: int = -1,
+    weight: torch.Tensor = None,
+) -> torch.Tensor:
+    """Cross-entropy loss for single-label multiclass classification.
+
+    Expected shapes:
+        logits:  (..., C)
+        targets: (...)
+
+    Targets should contain class indices in [0, C-1], or ignore_index for missing labels.
+    """
+    logits = logits.contiguous()
+    targets = targets.contiguous()
+
+    # Allow targets shaped like [B, 1] by squeezing the last dim.
+    if targets.ndim == logits.ndim and targets.size(-1) == 1:
+        targets = targets.squeeze(-1)
+
+    if targets.ndim != logits.ndim - 1:
+        raise ValueError(
+            f"Multiclass CE expects targets with shape {logits.shape[:-1]}, "
+            f"got logits.shape={tuple(logits.shape)} and targets.shape={tuple(targets.shape)}."
+        )
+
+    num_classes = logits.size(-1)
+    flat_logits = logits.reshape(-1, num_classes)
+    flat_targets = targets.reshape(-1)
+
+    # Valid labels are finite (if floating) and not equal to ignore_index.
+    if flat_targets.is_floating_point():
+        is_valid = torch.isfinite(flat_targets) & (flat_targets != ignore_index)
+        flat_targets = flat_targets.long()
+    else:
+        is_valid = flat_targets != ignore_index
+        flat_targets = flat_targets.long()
+
+    # If all labels are valid, compute directly.
+    if is_valid.all():
+        return F.cross_entropy(flat_logits, flat_targets, reduction=reduction, weight=weight)
+
+    # Otherwise, compute only on valid samples.
+    valid_logits = flat_logits[is_valid]
+    valid_targets = flat_targets[is_valid]
+
+    # No valid labels at all.
+    if valid_logits.numel() == 0:
+        if reduction == "none":
+            return logits.new_full(targets.shape, float("nan"))
+        return logits.sum() * 0.0
+
+    per_example = F.cross_entropy(valid_logits, valid_targets, reduction="none")
+
+    if reduction == "none":
+        out = logits.new_full((flat_targets.numel(),), float("nan"))
+        out[is_valid] = per_example
+        return out.reshape(targets.shape)
+
+    if reduction == "sum":
+        return per_example.sum()
+
+    if reduction == "mean":
+        return per_example.mean()
+
+    raise ValueError(f"Unsupported reduction: {reduction}. Choose from 'mean', 'sum', 'none'.")
+
+
 def compute_prediction_loss(
     logits: torch.Tensor,
     targets: torch.Tensor,
     prediction_task_type: str,
     ignore_index: int = -1,
     reduction: str = "mean",
+    weight: torch.Tensor = None,
 ) -> torch.Tensor:
 
     if prediction_task_type == "regression":
         return compute_regression_loss(logits, targets, reduction=reduction, ignore_index=ignore_index)
-    if prediction_task_type == "multilabel_classification":
-        return compute_multilabel_classification_loss(logits, targets, reduction=reduction, ignore_index=ignore_index)
     if prediction_task_type == "binary_classification":
         return compute_binary_classification_loss(logits, targets, ignore_index=ignore_index, reduction=reduction)
+    if prediction_task_type == "multilabel_classification":
+        return compute_multilabel_classification_loss(logits, targets, reduction=reduction, ignore_index=ignore_index)
+    if prediction_task_type == "multiclass_classification":
+        return compute_multiclass_classification_loss(
+            logits, targets, reduction=reduction, ignore_index=ignore_index, weight=weight
+        )
     raise ValueError(
         f"Unknown prediction_task_type={prediction_task_type!r}. Expected one of: "
         f"'binary_classification', 'multilabel_classification', 'regression'."

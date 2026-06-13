@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from joint_improvement.hyformer.inputs import ModelInput
+from joint_improvement.hyformer_adv_head.inputs import ModelInput
 from joint_improvement.utils.data.dataset import SequenceDataset
 
 if TYPE_CHECKING:
@@ -189,6 +189,42 @@ class BaseCollatorWithPadding(ABC):
             [[1] + mask for mask in attention_mask],
         )
 
+    # def _to_model_input(
+    #     self,
+    #     input_ids: torch.Tensor,
+    #     attention_mask: torch.Tensor,
+    #     task: str,
+    #     labels: torch.Tensor | None = None,
+    #     targets: torch.Tensor | None = None,
+    # ) -> ModelInput:
+    #     """Convert tokenized tensors to ModelInput.
+
+    #     Parameters
+    #     ----------
+    #     input_ids : torch.Tensor
+    #         Input token IDs.
+    #     attention_mask : torch.Tensor
+    #         Attention mask.
+    #     task : str
+    #         Task name.
+    #     labels : torch.Tensor | None
+    #         Labels tensor (for sequence-level tasks like MLM/LM).
+    #     targets : torch.Tensor | None
+    #         Targets tensor (for prediction tasks like regression/classification).
+
+    #     Returns
+    #     -------
+    #     ModelInput
+    #         Model input container.
+    #     """
+    #     return ModelInput(
+    #         input_ids=input_ids,
+    #         attention_mask=attention_mask,
+    #         labels=labels,
+    #         targets=targets,
+    #         task=task,
+    #     )
+
     def _to_model_input(
         self,
         input_ids: torch.Tensor,
@@ -196,32 +232,14 @@ class BaseCollatorWithPadding(ABC):
         task: str,
         labels: torch.Tensor | None = None,
         targets: torch.Tensor | None = None,
+        adv_targets: dict[str, torch.Tensor] | None = None,  # torch.Tensor | None = None,
     ) -> ModelInput:
-        """Convert tokenized tensors to ModelInput.
-
-        Parameters
-        ----------
-        input_ids : torch.Tensor
-            Input token IDs.
-        attention_mask : torch.Tensor
-            Attention mask.
-        task : str
-            Task name.
-        labels : torch.Tensor | None
-            Labels tensor (for sequence-level tasks like MLM/LM).
-        targets : torch.Tensor | None
-            Targets tensor (for prediction tasks like regression/classification).
-
-        Returns
-        -------
-        ModelInput
-            Model input container.
-        """
         return ModelInput(
             input_ids=input_ids,
             attention_mask=attention_mask,
             labels=labels,
             targets=targets,
+            adv_targets=adv_targets,
             task=task,
         )
 
@@ -245,7 +263,7 @@ class BaseCollatorWithPadding(ABC):
         input_ids, attention_mask = self._prepare_inputs(batch)
 
         # Prepare labels and targets (task-specific)
-        labels, targets = self._prepare_labels_and_targets(batch, input_ids, attention_mask)
+        labels, targets, adv_targets = self._prepare_labels_and_targets(batch, input_ids, attention_mask)
 
         return self._to_model_input(
             input_ids=input_ids,
@@ -253,6 +271,7 @@ class BaseCollatorWithPadding(ABC):
             labels=labels,
             targets=targets,
             task=self.task_token,
+            adv_targets=adv_targets,
         )
 
     @abstractmethod
@@ -261,7 +280,8 @@ class BaseCollatorWithPadding(ABC):
         batch: list[dict[str, Any]],
         input_ids: torch.Tensor,
         attention_mask: torch.Tensor,
-    ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, dict[str, torch.Tensor | None]]:
+        # -> tuple[torch.Tensor | None, torch.Tensor | None]:
         """Prepare labels and targets for the task.
 
         Subclasses implement this method to prepare task-specific labels or targets.

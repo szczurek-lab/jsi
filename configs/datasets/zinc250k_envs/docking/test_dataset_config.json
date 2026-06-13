@@ -1,0 +1,13 @@
+{
+    "data_path": "data/zinc250k_envs/qed_tanimoto_split/5ht1b/seed_0/new_test.npz",
+    "sequence_key": "sequence",
+    "target_key": "target",
+    "adversarial_keys": ["env_target"],
+    "transforms": null,
+	"target_transforms": [{
+        "type": "zscore" 
+    }],
+    "adversarial_transforms": {
+        "env_target": [{"type": "zscore"}]
+    }
+}

@@ -5,6 +5,7 @@ from __future__ import annotations
 from .base import BaseCollatorWithPadding
 from .lm_collator import LMCollator
 from .mlm_collator import MLMCollator
+from .prediction_adversarial_collator import PredictionAdversarialCollator
 from .prediction_collator import PredictionCollator
 
 # Backward compatibility alias
@@ -16,4 +17,5 @@ __all__ = [
     "LMCollator",
     "MLMCollator",
     "PredictionCollator",
+    "PredictionAdversarialCollator",
 ]

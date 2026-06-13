@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from loguru import logger
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 def load_npz_data(
     path: Path | str,
     sequence_key: str | None = None,
     target_key: str | None = None,
+    adversarial_keys: Sequence[str] | None = None,
     verbose: bool = False,
     **additional_keys: Any,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Load sequences, optionally targets, and additional keys from an NPZ archive.
 
     Parameters
@@ -61,7 +66,7 @@ def load_npz_data(
     data = np.load(path, allow_pickle=False)
     result: dict[str, Any] = {}
 
-    # Load sequences, if requested
+    # Load sequences
     if sequence_key is not None:
         if sequence_key not in data:
             raise KeyError(f"Sequence key '{sequence_key}' not found in {path}. Available keys: {list(data.keys())}")
@@ -70,7 +75,7 @@ def load_npz_data(
             logger.info(f"Loaded '{sequence_key}': length={len(arr)}, dtype={arr.dtype}, shape={arr.shape}")
         result[sequence_key] = arr.tolist()
 
-    # Load targets, if requested
+    # Load targets
     if target_key is not None:
         if target_key not in data:
             raise KeyError(f"Target key '{target_key}' not found in {path}. Available keys: {list(data.keys())}")
@@ -78,6 +83,18 @@ def load_npz_data(
         if verbose:
             logger.info(f"Loaded '{target_key}': length={len(arr)}, dtype={arr.dtype}, shape={arr.shape}")
         result[target_key] = arr.tolist()
+
+    # Load adversarial keys
+    if adversarial_keys is not None:
+        for adversarial_key in adversarial_keys:
+            if adversarial_key not in data:
+                raise KeyError(
+                    f"Adversarial key '{adversarial_key}' not found in {path}. Available keys: {list(data.keys())}"
+                )
+            arr = data[adversarial_key]
+            if verbose:
+                logger.info(f"Loaded '{adversarial_key}': length={len(arr)}, dtype={arr.dtype}, shape={arr.shape}")
+            result[adversarial_key] = arr.tolist()
 
     # Load additional keys
     for key_name in additional_keys.keys():
@@ -91,7 +108,7 @@ def load_npz_data(
     return result
 
 
-def save_npz_data(path: Path | str, data: dict[str, Any], verbose: bool = False) -> None:
+def save_npz_data(path: Path | str, data: Mapping[str, Any], verbose: bool = False) -> None:
     """Save data to an NPZ archive.
 
     Parameters

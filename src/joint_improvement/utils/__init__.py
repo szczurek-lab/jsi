@@ -1,6 +1,6 @@
 """Utilities module."""
 
-from .data.collators import LMCollator, MLMCollator, PredictionCollator
+from .data.collators import LMCollator, MLMCollator, PredictionAdversarialCollator, PredictionCollator
 from .data.dataloader import SequenceDataLoader
 from .data.dataset import SequenceDataset, SequenceDatasetConfig
 from .experiments import (
@@ -16,6 +16,7 @@ __all__ = [
     "SequenceDataset",
     "SequenceDatasetConfig",
     "PredictionCollator",
+    "PredictionAdversarialCollator",
     "LMCollator",
     "MLMCollator",
     "SequenceDataLoader",
