@@ -86,9 +86,7 @@ class HyformerConfig(BaseConfig):
         if self.n_heads <= 0:
             raise ValueError(f"n_heads must be positive, got {self.n_heads}")
         if self.d_model % self.n_heads != 0:
-            raise ValueError(
-                f"d_model ({self.d_model}) must be divisible by n_heads ({self.n_heads})"
-            )
+            raise ValueError(f"d_model ({self.d_model}) must be divisible by n_heads ({self.n_heads})")
         if self.n_layers <= 0:
             raise ValueError(f"n_layers must be positive, got {self.n_layers}")
         if self.vocab_size <= 0:
@@ -96,28 +94,20 @@ class HyformerConfig(BaseConfig):
         if self.max_seq_len <= 0:
             raise ValueError(f"max_seq_len must be positive, got {self.max_seq_len}")
         if not (0.0 <= self.attn_dropout_p <= 1.0):
-            raise ValueError(
-                f"attn_dropout_p must be in [0, 1], got {self.attn_dropout_p}"
-            )
+            raise ValueError(f"attn_dropout_p must be in [0, 1], got {self.attn_dropout_p}")
         if not (0.0 <= self.rms_norm_eps <= 1.0):
             raise ValueError(f"rms_norm_eps must be in [0, 1], got {self.rms_norm_eps}")
         if not (0.0 <= self.predictor_dropout_p <= 1.0):
-            raise ValueError(
-                f"predictor_dropout_p must be in [0, 1], got {self.predictor_dropout_p}"
-            )
+            raise ValueError(f"predictor_dropout_p must be in [0, 1], got {self.predictor_dropout_p}")
         if self.predictor_head_depth < 1:
-            raise ValueError(
-                f"predictor_head_depth must be >= 1, got {self.predictor_head_depth}"
-            )
+            raise ValueError(f"predictor_head_depth must be >= 1, got {self.predictor_head_depth}")
         allowed_act_fns = {"gelu", "relu", "silu"}
         if self.predictor_head_act_fn.lower().strip() not in allowed_act_fns:
             raise ValueError(
                 f"predictor_head_act_fn must be one of {sorted(allowed_act_fns)}, got {self.predictor_head_act_fn!r}"
             )
         if self.num_prediction_tasks is not None and self.num_prediction_tasks <= 0:
-            raise ValueError(
-                f"num_prediction_tasks must be positive when set, got {self.num_prediction_tasks}"
-            )
+            raise ValueError(f"num_prediction_tasks must be positive when set, got {self.num_prediction_tasks}")
         if self.prediction_task_type is not None:
             allowed = {
                 "regression",
@@ -132,9 +122,7 @@ class HyformerConfig(BaseConfig):
             "unconditional",
             "gumbeldore",
             "tasar",
-            "tasar_legacy",
         ):
             raise ValueError(
-                f"generator_type must be one of 'unconditional', 'gumbeldore', "
-                f"'tasar', 'tasar_legacy', got {self.generator_type!r}"
+                f"generator_type must be one of 'unconditional', 'gumbeldore', 'tasar', got {self.generator_type!r}"
             )

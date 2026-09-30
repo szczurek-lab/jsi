@@ -9,6 +9,7 @@ Key Principles:
 - Ensure proper model evaluation and validation techniques specific to chemistry problems.
 - Ensure single source of truth
 - Every line of code is a liability, make sure that each line that you add is justified in terms of end-user functionality
+- Never do work or add functionality I didn't directly ask for. 
 
 Machine Learning Framework Usage:
 

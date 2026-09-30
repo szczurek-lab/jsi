@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import torch
 
 from joint_improvement.utils.chemistry import (
     calculate_docking_batch,

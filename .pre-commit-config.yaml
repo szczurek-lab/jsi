@@ -1,38 +1,16 @@
 repos:
-  - repo: local
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.10
     hooks:
-      - id: mypy
-        name: mypy
-        entry: bash -c 'mypy src/joint_improvement'
-        language: system
-        types: [python]
-        pass_filenames: false
-        stages: [manual]
-
-      - id: ruff-check
-        name: ruff-check
-        entry: bash -c 'files=$(git diff --cached --name-only --diff-filter=ACM | grep "\.py$" | grep -v "incremental_sbs.py" | grep -v "stochastic_beam_search.py" | grep -v "docking_utils" | grep -v "synthesizability_utils" | grep -v "generators/utils"); if [ -z "$files" ]; then exit 0; fi; ruff check --fix $files'
-        language: system
-        types: [python]
-        pass_filenames: false
+      - id: ruff
+        args: [--fix]
+        files: ^src/joint_improvement/
 
       - id: ruff-format
-        name: ruff-format
-        entry: bash -c 'files=$(git diff --cached --name-only --diff-filter=ACM | grep "\.py$" | grep -v "incremental_sbs.py" | grep -v "stochastic_beam_search.py" | grep -v "docking_utils" | grep -v "synthesizability_utils" | grep -v "generators/utils"); if [ -z "$files" ]; then exit 0; fi; ruff format $files'
-        language: system
-        types: [python]
-        pass_filenames: false
+        files: ^src/joint_improvement/
 
-      - id: pytest
-        name: pytest
-        entry: bash -c 'cd "$(git rev-parse --show-toplevel)" && exec bash scripts/run_pytest.sh'
-        language: system
-        pass_filenames: false
-        stages: [manual]
-
+  - repo: https://github.com/kynan/nbstripout
+    rev: 0.9.1
+    hooks:
       - id: nbstripout
-        name: nbstripout
-        entry: bash -c 'files=$(git diff --cached --name-only --diff-filter=ACM | grep "\.ipynb$"); if [ -z "$files" ]; then exit 0; fi; echo "$files" | xargs nbstripout --drop-empty-cells --keep-output'
-        language: system
-        types: [jupyter]
-        pass_filenames: false
+        args: [--drop-empty-cells, --keep-output]
