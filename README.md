@@ -10,15 +10,15 @@ To install the project environment using [micromamba](https://mamba.readthedocs.
 
 ```bash
 # install core requirements only
-./scripts/setup_env_micromamba.sh
+./scripts/setup_env.sh
 ```
 ```bash
 # custom environment location
-./scripts/setup_env_micromamba.sh --prefix /custom/path/to/env
+./scripts/setup_env.sh --prefix /custom/path/to/env
 ```
 ```bash
 # extra dependencies, e.g. notebooks and GPU docking
-./scripts/setup_env_micromamba.sh --extra notebook --extra docking-gpu
+./scripts/setup_env.sh --extra notebook --extra docking-gpu
 ```
 
 > [!NOTE]
@@ -45,7 +45,7 @@ Install extras with `--extra NAME` in the script, or `pip install -e ".[NAME]"` 
 Install with the `docking-gpu` extra, using the script:
 
 ```bash
-./scripts/setup_env_micromamba.sh --extra docking-gpu
+./scripts/setup_env.sh --extra docking-gpu
 ```
 
 Next, clone and build the upstream project (follow their README for your system):

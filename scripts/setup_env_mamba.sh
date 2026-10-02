@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# DEPRECATED: use scripts/setup_env.sh instead. Kept only for backward compatibility.
 set -Eeuo pipefail
 
 USAGE="Usage: $0 [--prefix|-p PATH] [--extra NAME]... [--cpu]
