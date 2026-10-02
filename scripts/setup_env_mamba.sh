@@ -1,38 +1,94 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+USAGE="Usage: $0 [--prefix|-p PATH] [--extra NAME]... [--cpu]
+  --prefix, -p PATH   Optional: Path where the environment should be created
+  --extra NAME        Optional, repeatable: extra from pyproject.toml to install
+                      (dev, notebook, chemprop, docking-cpu, docking-gpu, peptides)
+  --cpu               Optional: install CPU-only PyTorch on Linux (default: CUDA 12.6 if an NVIDIA GPU is found)"
+
 # Parse command-line arguments
 ENV_DIR=""
-WITH_DOCKING_GPU=false
+FORCE_CPU=false
+EXTRAS=()
 while [[ $# -gt 0 ]]; do
   case $1 in
     -p|--prefix)
       if [ -z "${2:-}" ]; then
         echo "Error: --prefix/-p requires a path argument"
-        echo "Usage: $0 [--prefix|-p PATH] [--with-docking-gpu]"
+        echo "$USAGE"
         exit 1
       fi
       ENV_DIR="$2"
       shift 2
       ;;
-    --with-docking-gpu)
-      WITH_DOCKING_GPU=true
+    --extra)
+      if [ -z "${2:-}" ]; then
+        echo "Error: --extra requires a name argument"
+        echo "$USAGE"
+        exit 1
+      fi
+      EXTRAS+=("$2")
+      shift 2
+      ;;
+    --cpu)
+      FORCE_CPU=true
       shift
       ;;
     *)
       echo "Unknown option: $1"
-      echo "Usage: $0 [--prefix|-p PATH] [--with-docking-gpu]"
-      echo "  --prefix, -p PATH       Optional: Path where the environment should be created"
-      echo "  --with-docking-gpu      Optional: Install additional conda deps for QuickVina2-GPU (Boost)"
+      echo "$USAGE"
       exit 1
       ;;
   esac
 done
 
+# Validate requested extras and note which need special handling
+WITH_DEV=false
+WITH_DOCKING=false
+WITH_DOCKING_GPU=false
+for extra in "${EXTRAS[@]+"${EXTRAS[@]}"}"; do
+  case "$extra" in
+    dev) WITH_DEV=true ;;
+    notebook|chemprop|peptides) ;;
+    docking-cpu) WITH_DOCKING=true ;;
+    docking-gpu) WITH_DOCKING=true; WITH_DOCKING_GPU=true ;;
+    *)
+      echo "Error: unknown extra '$extra'"
+      echo "$USAGE"
+      exit 1
+      ;;
+  esac
+done
+
+# Detect platform and pick the matching PyTorch build
+OS="$(uname -s)"
+if [ "$OS" = "Darwin" ]; then
+  # macOS wheels (Apple Silicon, MPS) come from the default index
+  TORCH_INDEX_ARGS=()
+  TORCH_DESC="default macOS build"
+elif [ "$FORCE_CPU" = false ] && command -v nvidia-smi &> /dev/null && nvidia-smi &> /dev/null; then
+  TORCH_INDEX_ARGS=(--index-url https://download.pytorch.org/whl/cu126)
+  TORCH_DESC="CUDA 12.6 build"
+else
+  TORCH_INDEX_ARGS=(--index-url https://download.pytorch.org/whl/cpu)
+  TORCH_DESC="CPU-only build"
+fi
+
+if [ "$WITH_DOCKING" = true ] && [ "$OS" != "Linux" ]; then
+  echo "Error: docking extras are only supported on Linux (the bundled QuickVina2 binary is Linux x86-64)."
+  exit 1
+fi
+if [ "$WITH_DOCKING_GPU" = true ] && [ "$FORCE_CPU" = true ]; then
+  echo "Error: --extra docking-gpu cannot be combined with --cpu."
+  exit 1
+fi
+
 # Verify environment.yml exists
 ENV_YML="environment.yml"
 if [ ! -f "$ENV_YML" ]; then
   echo "Error: environment.yml not found at: $ENV_YML"
+  echo "Run this script from the repository root."
   exit 1
 fi
 
@@ -88,7 +144,7 @@ if ! command -v gcc &> /dev/null && ! command -v clang &> /dev/null; then
   echo "Please install a C compiler:"
   echo "  Ubuntu/Debian: sudo apt-get install build-essential"
   echo "  CentOS/RHEL: sudo yum install gcc gcc-c++ make"
-  echo "  macOS: brew install gcc"
+  echo "  macOS: xcode-select --install"
   exit 1
 fi
 
@@ -109,13 +165,20 @@ if [ "$WITH_DOCKING_GPU" = true ]; then
   mamba install --yes "$ENV_SPEC" "$ENV_LOCATION" -c conda-forge "libboost=1.84.0" "boost-cpp=1.84.0"
 fi
 
-# Install PyTorch with CUDA 12.6 FIRST (before packages that depend on it)
-mamba run "$ENV_SPEC" "$ENV_LOCATION" pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+# Install PyTorch FIRST (before packages that depend on it)
+echo "Installing PyTorch ($TORCH_DESC)..."
+mamba run "$ENV_SPEC" "$ENV_LOCATION" pip install torch torchvision ${TORCH_INDEX_ARGS[@]+"${TORCH_INDEX_ARGS[@]}"}
 
-# Install project and all dependencies (pip will see PyTorch is already installed)
-# This installs: dev + docking extras (see pyproject.toml) and their deps
-mamba run "$ENV_SPEC" "$ENV_LOCATION" pip install -e ".[dev,docking]"
-mamba run "$ENV_SPEC" "$ENV_LOCATION" pre-commit install
+# Install project and requested extras (pip will see PyTorch is already installed)
+if [ ${#EXTRAS[@]} -gt 0 ]; then
+  EXTRAS_SPEC="[$(IFS=,; echo "${EXTRAS[*]}")]"
+else
+  EXTRAS_SPEC=""
+fi
+mamba run "$ENV_SPEC" "$ENV_LOCATION" pip install -e ".${EXTRAS_SPEC}"
+if [ "$WITH_DEV" = true ]; then
+  mamba run "$ENV_SPEC" "$ENV_LOCATION" pre-commit install
+fi
 
 # Verify installation
 if mamba run "$ENV_SPEC" "$ENV_LOCATION" python - <<'PY'; then
@@ -136,10 +199,22 @@ try:
     print(f"PyTorch {torch.__version__} installed")
     if torch.cuda.is_available():
         print(f"CUDA available: {torch.version.cuda}")
+    elif torch.backends.mps.is_available():
+        print("MPS (Apple Silicon) available")
     else:
-        print("CUDA not available (CPU-only mode)")
+        print("No GPU available (CPU-only mode)")
 except ImportError as e:
     print(f"Failed to import PyTorch: {e}")
+    sys.exit(1)
+
+# Check RDKit-based calculations
+try:
+    from joint_improvement.utils.chemistry import calculate_logp, calculate_validity
+
+    assert calculate_validity("CCO")
+    print(f"RDKit works (logP of ethanol: {calculate_logp('CCO'):.3f})")
+except Exception as e:  # noqa: BLE001
+    print(f"RDKit check failed: {e}")
     sys.exit(1)
 PY
     echo ""
@@ -154,4 +229,3 @@ else
     echo "=========================================="
     exit 1
 fi
-
