@@ -6,7 +6,7 @@ Official repository for the paper [Sample Efficient Generative Molecular Optimiz
 
 ## Installation
 
-To install the default environment, run the following from the repository root:
+To install the project environment, run the following from the repository root:
 
 ```bash
 # install core requirements only
