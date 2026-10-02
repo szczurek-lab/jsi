@@ -2,7 +2,7 @@
 
 [![arXiv](https://img.shields.io/badge/arXiv-2602.10984-b31b1b.svg)](https://arxiv.org/abs/2602.10984)
 
-Official repository for [Sample Efficient Generative Molecular Optimization with Joint Self-Improvement](https://arxiv.org/abs/2602.10984) paper, accepted to NeurIPS 2026.
+Official repository for the paper [Sample Efficient Generative Molecular Optimization with Joint Self-Improvement](https://arxiv.org/abs/2602.10984).
 
 ## Installation
 
@@ -40,7 +40,7 @@ Install extras with `--extra NAME` in the script, or `pip install -e ".[NAME]"` 
 | `dev` | `ruff`, `pre-commit`, `nbstripout` | Linux, Apple Silicon |
 
 
-### Docking (GPU)
+#### Docking (GPU)
 
 Install with the `docking-gpu` extra, using the script:
 
