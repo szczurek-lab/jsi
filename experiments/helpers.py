@@ -66,34 +66,7 @@ def load_model(
     if model_ckpt is not None:
         if not model_ckpt.exists():
             raise FileNotFoundError(f"Model checkpoint not found: {model_ckpt}")
-
-        # Support finetuning with a new prediction head by dropping checkpoint
-        # tensors that have incompatible shapes with the current model.
-        state_dict = torch.load(model_ckpt, map_location=device)
-        cleaned_state_dict = {
-            (k[len("_orig_mod.") :] if k.startswith("_orig_mod.") else k): v for k, v in state_dict.items()
-        }
-        model_state = model.state_dict()
-        dropped_shape_mismatch: list[str] = []
-        filtered_state_dict: dict[str, torch.Tensor] = {}
-        for key, value in cleaned_state_dict.items():
-            if key in model_state and model_state[key].shape != value.shape:
-                dropped_shape_mismatch.append(key)
-                continue
-            filtered_state_dict[key] = value
-
-        missing_keys, unexpected_keys = model.load_state_dict(filtered_state_dict, strict=False)
-        if dropped_shape_mismatch:
-            logger.warning(
-                "Dropped {} checkpoint keys with mismatched shape: {}",
-                len(dropped_shape_mismatch),
-                dropped_shape_mismatch[:20] + (["..."] if len(dropped_shape_mismatch) > 20 else []),
-            )
-        if missing_keys:
-            logger.warning("Missing keys (not loaded): {}", missing_keys)
-        if unexpected_keys:
-            logger.warning("Unexpected keys (ignored): {}", unexpected_keys)
-        model.to(device)
+        model.load_pretrained(model_ckpt, device=device)
         logger.info("Loaded model weights from checkpoint")
     else:
         logger.info("Initialized model from scratch")
