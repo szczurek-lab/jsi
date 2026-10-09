@@ -40,8 +40,11 @@ def setup_device_optimizations(
     dtype_map = {"float32": torch.float32, "bfloat16": torch.bfloat16, "float16": torch.float16}
     ptdtype = dtype_map[config.dtype]
 
-    if config.dtype in ("bfloat16", "float16") and device_type != "cuda":
+    # float16 needs the CUDA GradScaler; bfloat16 autocast also works on MPS
+    if config.dtype == "float16" and device_type != "cuda":
         raise RuntimeError(f"{config.dtype} requires CUDA")
+    if config.dtype == "bfloat16" and device_type not in ("cuda", "mps"):
+        raise RuntimeError(f"{config.dtype} requires CUDA or MPS")
 
     logger.info(f"Training with dtype: {ptdtype}")
 
