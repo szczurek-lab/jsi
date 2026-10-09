@@ -91,9 +91,8 @@ if [ -z "${ENV_PREFIX}" ]; then
 fi
 if [ ! -d "${ENV_PREFIX}" ]; then
     echo "Error: joint-improvement env prefix not found: ${ENV_PREFIX}" >&2
-    echo "Create it with one of:" >&2
-    echo "  - bash scripts/setup_env_mamba.sh --prefix \"${ENV_PREFIX}\"" >&2
-    echo "  - bash scripts/setup_env_micromamba.sh --prefix \"${ENV_PREFIX}\"" >&2
+    echo "Create it with:" >&2
+    echo "  bash scripts/setup_env.sh --prefix \"${ENV_PREFIX}\"" >&2
     exit 1
 fi
 if [ ! -d "${ENV_PREFIX}/conda-meta" ]; then
