@@ -5,10 +5,10 @@ import numpy as np
 import torch
 from loguru import logger
 
-from joint_improvement.utils.chemistry import calculate_validity, has_radicals
+from jsi.utils.chemistry import calculate_validity, has_radicals
 
 if TYPE_CHECKING:
-    from joint_improvement.tokenizers.smiles import SMILESTokenizer
+    from jsi.tokenizers.smiles import SMILESTokenizer
 
 
 def smiles_encodable_for_training(tokenizer: "SMILESTokenizer", smiles: str) -> bool:

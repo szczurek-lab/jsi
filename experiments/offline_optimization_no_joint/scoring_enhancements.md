@@ -206,7 +206,7 @@ return ds_percentile + sa_percentile + qed_percentile
 #### 5.1 Pareto Dominance Bonus
 Add bonus for Pareto-optimal solutions:
 ```python
-from src.joint_improvement.utils.metrics.hypervolume import is_non_dominated
+from src.jsi.utils.metrics.hypervolume import is_non_dominated
 
 # Check if solution is Pareto-optimal in current batch
 rewards = np.stack([ds_normalized, sa_normalized, qed_normalized], axis=1)
@@ -224,7 +224,7 @@ return base + pareto_bonus
 #### 5.2 Hypervolume Contribution
 Score based on hypervolume contribution:
 ```python
-from src.joint_improvement.utils.metrics.hypervolume import calculate_hypervolume
+from src.jsi.utils.metrics.hypervolume import calculate_hypervolume
 
 # Calculate hypervolume with and without each solution
 # Score = hypervolume contribution

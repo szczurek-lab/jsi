@@ -17,8 +17,8 @@ from experiments.helpers import (
     load_model,
     load_tokenizer,
 )
-from joint_improvement.utils import set_seed
-from joint_improvement.utils.data.target_transforms import ZScoreScaler
+from jsi.utils import set_seed
+from jsi.utils.data.target_transforms import ZScoreScaler
 
 
 def build_parser() -> argparse.ArgumentParser:

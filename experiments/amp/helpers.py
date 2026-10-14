@@ -6,16 +6,16 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from joint_improvement.hyformer import Hyformer
-from joint_improvement.tokenizers import SMILESTokenizer
-from joint_improvement.utils import (
+from jsi.hyformer import Hyformer
+from jsi.tokenizers import SMILESTokenizer
+from jsi.utils import (
     LMCollator,
     PredictionCollator,
     SequenceDataLoader,
     SequenceDataset,
 )
-from joint_improvement.utils.data.target_transforms import ZScoreScaler
-from joint_improvement.utils.memory import free_gpu_memory
+from jsi.utils.data.target_transforms import ZScoreScaler
+from jsi.utils.memory import free_gpu_memory
 
 
 def save_solutions(

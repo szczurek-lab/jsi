@@ -45,7 +45,7 @@ from experiments.online_optimization.sample import (  # noqa: E402
     sample_new_solutions,
     smiles_encodable_for_training,
 )
-from joint_improvement.utils import SequenceDataLoader, SequenceDataset, set_seed  # noqa: E402
+from jsi.utils import SequenceDataLoader, SequenceDataset, set_seed  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:

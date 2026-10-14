@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "joint-improvement"
-version = "0.0.1"
+name = "jsi"
+version = "1.0.0"
 description = "Official repository for Joint Self-Improvement paper."
 authors = [
   {name = "Serra Korkmaz", email = "serra.korkmaz@helmholtz-munich.de"},

@@ -15,7 +15,7 @@ import torch
 from rdkit import Chem
 
 from experiments.online_optimization.helpers import max_tanimoto_similarity_to_training
-from joint_improvement.utils.chemistry import (
+from jsi.utils.chemistry import (
     calculate_docking_batch,
     calculate_qed_batch,
     calculate_sa_batch,
