@@ -24,7 +24,7 @@ if (project_root := Path(__file__).parent.parent.parent) not in [Path(p) for p i
     sys.path.insert(0, str(project_root))
 
 from experiments.helpers import create_dataloader, load_dataset, load_model, load_tokenizer, load_trainer  # noqa: E402
-from joint_improvement.utils import SequenceDataLoader, set_seed  # noqa: E402
+from jsi.utils import SequenceDataLoader, set_seed  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:

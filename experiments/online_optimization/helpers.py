@@ -17,7 +17,7 @@ except ImportError:
     DataStructs = None
     rdMolDescriptors = None
 
-from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS
+from jsi.utils.chemistry.docking import DOCKING_THRESHOLDS
 
 
 def get_optimization_threshold(target: str) -> float:

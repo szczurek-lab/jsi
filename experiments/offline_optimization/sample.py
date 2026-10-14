@@ -8,13 +8,13 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from joint_improvement.utils.chemistry import calculate_validity, has_radicals
-from joint_improvement.utils.data.target_transforms import ZScoreScaler
+from jsi.utils.chemistry import calculate_validity, has_radicals
+from jsi.utils.data.target_transforms import ZScoreScaler
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from joint_improvement.tokenizers.smiles import SMILESTokenizer
+    from jsi.tokenizers.smiles import SMILESTokenizer
 
 from experiments.offline_optimization.helpers import (
     calculate_log_chi_square_per_sample,

@@ -14,10 +14,10 @@ if TYPE_CHECKING:
 
 from loguru import logger
 
-from joint_improvement.hyformer import Hyformer, HyformerConfig
-from joint_improvement.tokenizers import SMILESTokenizer, SMILESTokenizerConfig
-from joint_improvement.trainers.multitask import MultiTaskTrainer, TrainerConfig
-from joint_improvement.utils import (
+from jsi.hyformer import Hyformer, HyformerConfig
+from jsi.tokenizers import SMILESTokenizer, SMILESTokenizerConfig
+from jsi.trainers.multitask import MultiTaskTrainer, TrainerConfig
+from jsi.utils import (
     LMCollator,
     MLMCollator,
     PredictionCollator,

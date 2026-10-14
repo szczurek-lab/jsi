@@ -7,12 +7,12 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from joint_improvement.utils.data.target_transforms import ZScoreScaler
+from jsi.utils.data.target_transforms import ZScoreScaler
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from joint_improvement.tokenizers.smiles import SMILESTokenizer
+    from jsi.tokenizers.smiles import SMILESTokenizer
 
 from experiments.amp.helpers import (
     calculate_model_predictions,

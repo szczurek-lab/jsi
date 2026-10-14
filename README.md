@@ -1,8 +1,29 @@
-# Joint Self-Improvement
+# Sample Efficient Generative Molecular Optimization with Joint Self-Improvement
 
 [![arXiv](https://img.shields.io/badge/arXiv-2602.10984-b31b1b.svg)](https://arxiv.org/abs/2602.10984)
+[![NeurIPS 2026](https://img.shields.io/badge/NeurIPS-2026-4b44ce.svg)](https://neurips.cc/) <!-- TODO: link to the NeurIPS page -->
 
-Official repository for the paper [Sample Efficient Generative Molecular Optimization with Joint Self-Improvement](https://arxiv.org/abs/2602.10984).
+Official implementation of *Sample Efficient Generative Molecular Optimization with Joint Self-Improvement*.
+
+## Abstract
+Generative molecular optimization aims to design molecules with properties sur-
+passing those of existing compounds. However, evaluating candidate molecules is
+expensive, so sample efficiency, i.e., generating optimized molecules within a fixed
+evaluation budget, is essential. Moreover, in the offline setting, where a surrogate
+model approximates candidate evaluation, sample inefficiency compounds with
+surrogate error, further limiting performance. To address these challenges, we intro-
+duce JOINT SELF-IMPROVEMENT (JSI), a framework for sample-efficient online
+and offline molecular optimization. JSI combines (i) a joint generative-predictive
+model trained via a joint likelihood-based loss, which aligns molecule genera-
+tion and surrogate modeling, and (ii) inference-time self-improvement, which
+iteratively biases the generative component of the joint model toward higher-
+scoring molecules using direct objective evaluations in the online setting and the
+predictive component in the offline setting. Experiments across docking score
+optimization, in both online and offline settings, as well as antimicrobial peptide
+optimization, demonstrate that JSI outperforms state-of-the-art methods under
+limited evaluation budgets.
+
+<!-- TODO: add the main figure from the paper, e.g. <img src="assets/overview.png" alt="JSI overview" width="700"> -->
 
 ## Installation
 
@@ -56,9 +77,38 @@ git clone https://github.com/DeltaGroupNJUPT/Vina-GPU-2.1.git
 You should end up with a QuickVina2-GPU executable. Export the QuickVina2-GPU binary path and call `calculate_docking`:
 ```bash
 export QUICKVINA2_GPU_BINARY=/full/path/to/QuickVina2-GPU-2-1
-python -c "from joint_improvement.utils.chemistry.docking import calculate_docking; print(calculate_docking('CCO', target='braf', device='gpu'))"
+python -c "from jsi.utils.chemistry.docking import calculate_docking; print(calculate_docking('CCO', target='braf', device='gpu'))"
 ```
 
-### Experiments
+## Experiments
 
-to be added. 
+Each folder in `experiments/` has a `run.py` entry point. Run `python experiments/<folder>/run.py --help` for its arguments.
+
+| Paper result | Folder | Command |
+| --- | --- | --- |
+| Pretraining | `experiments/train` | TODO |
+| Offline optimization | `experiments/offline_optimization` | TODO |
+| Offline optimization, without joint model | `experiments/offline_optimization_no_joint` | TODO |
+| Offline optimization, rejection sampling | `experiments/offline_optimization_rejection` | TODO |
+| Online optimization | `experiments/online_optimization` | TODO |
+| Conditional sampling | `experiments/conditional_sampling` | TODO |
+| Antimicrobial peptides | `experiments/amp` | TODO |
+
+Pretrained checkpoints: TODO.
+
+## Citation
+
+```bibtex
+@article{korkmaz2026jsi,
+  title         = {Sample Efficient Generative Molecular Optimization with Joint Self-Improvement},
+  author        = {Korkmaz, Serra and Izdebski, Adam and TODO},
+  journal       = {arXiv preprint arXiv:2602.10984},
+  year          = {2026},
+  eprint        = {2602.10984},
+  archivePrefix = {arXiv}
+}
+```
+
+## License
+
+BSD-3-Clause. See [LICENSE](LICENSE).

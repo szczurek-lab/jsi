@@ -36,9 +36,9 @@ from experiments.offline_optimization.helpers import (
 )
 from experiments.offline_optimization.reward import reward_call, reward_fn
 from experiments.offline_optimization.solutions import SampledSolutions
-from joint_improvement.generators.utils.linear_scheduler import LinearScheduler
-from joint_improvement.utils import SequenceDataLoader, set_seed
-from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS
+from jsi.generators.utils.linear_scheduler import LinearScheduler
+from jsi.utils import SequenceDataLoader, set_seed
+from jsi.utils.chemistry.docking import DOCKING_THRESHOLDS
 
 
 HP_DICT = {

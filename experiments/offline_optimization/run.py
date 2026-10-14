@@ -42,9 +42,9 @@ from experiments.offline_optimization.optimization_metrics import (
 from experiments.offline_optimization.oracle import oracle_call
 from experiments.offline_optimization.sample import sample_solutions
 from experiments.offline_optimization.solutions import SampledSolutions
-from joint_improvement.generators.utils.linear_scheduler import LinearScheduler
-from joint_improvement.utils import SequenceDataLoader, set_seed
-from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS
+from jsi.generators.utils.linear_scheduler import LinearScheduler
+from jsi.utils import SequenceDataLoader, set_seed
+from jsi.utils.chemistry.docking import DOCKING_THRESHOLDS
 
 
 def build_parser() -> argparse.ArgumentParser:

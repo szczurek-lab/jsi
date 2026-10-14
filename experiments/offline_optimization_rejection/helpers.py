@@ -8,17 +8,17 @@ import numpy as np
 from loguru import logger
 
 from experiments.helpers import load_dataset
-from joint_improvement.tokenizers import SMILESTokenizer
-from joint_improvement.hyformer import Hyformer
-from joint_improvement.utils import (
+from jsi.tokenizers import SMILESTokenizer
+from jsi.hyformer import Hyformer
+from jsi.utils import (
     SequenceDataset,
     SequenceDataLoader,
     PredictionCollator,
     LMCollator,
 )
-from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS
-from joint_improvement.utils.data.target_transforms import ZScoreScaler
-from joint_improvement.utils.memory import free_gpu_memory
+from jsi.utils.chemistry.docking import DOCKING_THRESHOLDS
+from jsi.utils.data.target_transforms import ZScoreScaler
+from jsi.utils.memory import free_gpu_memory
 
 
 def manual_docking_target_transform(target: np.ndarray) -> np.ndarray:

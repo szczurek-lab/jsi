@@ -291,7 +291,7 @@ step_done
 # ---------------------------------------------------------------------------
 # Step: project and requested extras (pip will see PyTorch is already installed)
 # ---------------------------------------------------------------------------
-step "Installing joint-improvement (editable${EXTRAS_SPEC:+, extras: $EXTRAS_DESC})"
+step "Installing jsi (editable${EXTRAS_SPEC:+, extras: $EXTRAS_DESC})"
 run mamba run "$ENV_SPEC" "$ENV_LOCATION" pip install -e ".${EXTRAS_SPEC}"
 ok "Installed project"
 if [ "$WITH_DEV" = true ]; then
@@ -322,11 +322,11 @@ ok(f"Python {platform.python_version()}")
 
 # Check package installation
 try:
-    import joint_improvement  # noqa: F401
+    import jsi  # noqa: F401
 
-    ok("joint-improvement package imports")
+    ok("jsi package imports")
 except ImportError as e:
-    fail(f"Failed to import joint-improvement: {e}")
+    fail(f"Failed to import jsi: {e}")
 
 # Check PyTorch
 try:
@@ -344,7 +344,7 @@ except ImportError as e:
 
 # Check RDKit-based calculations
 try:
-    from joint_improvement.utils.chemistry import calculate_logp, calculate_validity
+    from jsi.utils.chemistry import calculate_logp, calculate_validity
 
     assert calculate_validity("CCO")
     ok(f"RDKit works (logP of ethanol: {calculate_logp('CCO'):.3f})")

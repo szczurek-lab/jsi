@@ -14,8 +14,8 @@ import numpy as np
 if (project_root := Path(__file__).parent.parent.parent) not in [Path(p) for p in sys.path]:
     sys.path.insert(0, str(project_root))
 
-from joint_improvement.utils import set_seed  # noqa: E402
-from joint_improvement.utils.chemistry import (  # noqa: E402
+from jsi.utils import set_seed  # noqa: E402
+from jsi.utils.chemistry import (  # noqa: E402
     calculate_docking_batch,
     calculate_qed_batch,
     calculate_sa_batch,
