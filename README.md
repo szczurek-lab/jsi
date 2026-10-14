@@ -49,7 +49,7 @@ The setup script creates a conda environment from `environment.yml`, installs Py
 
 ### Additional dependencies
 
-Install extras with `--extra NAME` in the script, or `pip install -e ".[NAME]"` manually. With pip, combine them with commas: `".[notebook,dev]"`.
+Install additional dependencies with `--extra NAME` in the script, or `pip install -e ".[NAME]"` manually. With pip, combine them with commas: `".[notebook,dev]"`.
 
 | Extra | Adds | Platforms |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ Install extras with `--extra NAME` in the script, or `pip install -e ".[NAME]"` 
 | `dev` | `ruff`, `pre-commit`, `nbstripout` | Linux, Apple Silicon |
 
 
-#### Docking (GPU)
+### Docking (GPU)
 
 Install with the `docking-gpu` extra, using the script:
 
@@ -79,6 +79,25 @@ You should end up with a QuickVina2-GPU executable. Export the QuickVina2-GPU bi
 export QUICKVINA2_GPU_BINARY=/full/path/to/QuickVina2-GPU-2-1
 python -c "from jsi.utils.chemistry.docking import calculate_docking; print(calculate_docking('CCO', target='braf', device='gpu'))"
 ```
+
+### Development
+
+Install the `dev` extra and enable the pre-commit hooks once:
+
+```bash
+pip install -e ".[dev]"
+pre-commit install
+```
+
+The hooks then run on every `git commit`. They run `ruff` (lint with autofix) and `ruff-format` on `src/jsi/`, and `nbstripout` on notebooks (empty cells are dropped, outputs are kept).
+
+To run them manually:
+
+```bash
+pre-commit run --all-files   # all files
+pre-commit run               # only staged files
+```
+
 
 ## Experiments
 
