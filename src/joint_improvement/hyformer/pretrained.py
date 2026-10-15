@@ -87,7 +87,13 @@ class PretrainedMixin:
             if unexpected_keys:
                 logger.warning("Unexpected keys (ignored): {}", unexpected_keys)
 
-    def load_pretrained(self, path: str | Path, device: torch.device | str | None = None, strict: bool = False) -> None:
+    def load_pretrained(
+        self,
+        path: str | Path,
+        device: torch.device | str | None = None,
+        strict: bool = False,
+        discard_predictive_heads: bool = False,
+    ) -> None:
         """Load model weights.
 
         Parameters
@@ -104,6 +110,11 @@ class PretrainedMixin:
             raise FileNotFoundError(f"Checkpoint not found: {path}")
 
         state_dict = torch.load(path, map_location=device)
+
+        if discard_predictive_heads:
+            _head_prefixes = "heads.prediction"
+            state_dict = {k: v for k, v in state_dict.items() if not k.startswith(_head_prefixes)}
+
         self.load_state_dict_from_dict(state_dict, strict=strict)
 
         if device:

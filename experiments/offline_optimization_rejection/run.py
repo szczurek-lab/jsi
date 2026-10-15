@@ -223,9 +223,10 @@ def main() -> None:
     rng = torch.Generator(device=args.device).manual_seed(args.seed)
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Store solutions as tuples of (SMILES, predicted_score) where predicted_score is a float used for ranking
+    # Store solutions as tuples of (SMILES, ranking_score, predicted_[ds, sa, qed])
     solutions: list[str] = []
     scores: list[float] = []
+    predicted_values: list[np.ndarray] = []
     threshold = get_optimization_threshold(args.target)
 
     ###
@@ -322,7 +323,7 @@ def main() -> None:
         ###
         
         model.eval()
-        _sampled_solutions, _sampled_scores = sample_solutions(
+        _sampled_solutions, _sampled_scores, _sampled_predicted_values = sample_solutions(
             tokenizer=tokenizer,
             model=model,
             advantage_fn=lambda x: x,
@@ -341,17 +342,20 @@ def main() -> None:
             rng=rng,
         )
 
-        # Extend solutions with tuples of (SMILES, score)
-        for solution, score in zip(_sampled_solutions, _sampled_scores):
+        # Extend solutions with tuples of (SMILES, score, predicted [ds, sa, qed])
+        for solution, score, predicted in zip(
+            _sampled_solutions, _sampled_scores, _sampled_predicted_values
+        ):
             if solution not in solutions:
                 solutions.append(solution)
                 scores.append(score)
-        
+                predicted_values.append(predicted)
+
         ###
         # 3. Augment the offline dataset with new solutions
         ###
         datasets["offline"].append(
-            sequences=_sampled_solutions, targets=_sampled_scores
+            sequences=_sampled_solutions, targets=_sampled_predicted_values
         )
         logger.info(f"Augmented offline dataset with {len(_sampled_solutions)} solutions")
 
@@ -361,13 +365,14 @@ def main() -> None:
     logger.info(f"Sampled {len(solutions)} solutions")
     if len(solutions) > args.oracle_budget:
         # Sort by predicted score (descending, higher is better) and take top solutions
-        # Zip solutions and scores together, sort by score, then unzip
-        solutions_with_scores = list(zip(solutions, scores))
+        # Zip solutions, scores and predicted values together, sort by score, then unzip
+        solutions_with_scores = list(zip(solutions, scores, predicted_values))
         solutions_with_scores.sort(key=lambda x: x[1], reverse=True)
         solutions_with_scores = solutions_with_scores[: args.oracle_budget]
-        solutions, scores = zip(*solutions_with_scores)
+        solutions, scores, predicted_values = zip(*solutions_with_scores)
         solutions = list(solutions)
         scores = list(scores)
+        predicted_values = list(predicted_values)
         assert len(solutions) == args.oracle_budget
 
     objective_function_values = oracle_call(
@@ -380,7 +385,12 @@ def main() -> None:
     logger.info(
         f"Optimization metrics for offline optimization: {optimization_metrics}"
     )
-    save_solutions(solutions, objective_function_values, out_dir=args.output_dir)
+    save_solutions(
+        solutions,
+        objective_function_values,
+        predicted_values=predicted_values,
+        out_dir=args.output_dir,
+    )
 
 
 if __name__ == "__main__":

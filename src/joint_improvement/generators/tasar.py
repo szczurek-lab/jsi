@@ -33,7 +33,7 @@ StateTensor: TypeAlias = torch.Tensor
 
 
 class TasarMixin(GeneratorMixin):
-    """TASAR (stochastic beam search) generation mixin."""
+    """TASAR generation mixin."""
 
     def _cast_to_tensor(self, states: StateList) -> torch.Tensor:
         return torch.stack(states, dim=0)
@@ -208,34 +208,3 @@ class TasarMixin(GeneratorMixin):
     def _get_model_logits(self: Hyformer, input_ids: torch.LongTensor) -> torch.FloatTensor:  # type: ignore[misc]
         logits = self.forward(input_ids=input_ids, task="lm")["logits"]  # type: ignore[attr-defined]
         return logits[:, [-1]]  # next token logits
-
-    @torch.inference_mode()
-    def _get_model_predictions(self, input_ids: torch.LongTensor) -> float:
-        raise NotImplementedError("Subclass must implement this method.")
-
-
-class TasarMixinLegacy(TasarMixin):  # type: ignore[misc]
-    @torch.inference_mode()
-    def _get_model_logits(self: Hyformer, input_ids: torch.LongTensor) -> torch.FloatTensor:  # type: ignore[misc]
-        logits = self.forward(input_ids=input_ids, attention_mask=None, task="lm", use_cache=False)["logits"]
-        return logits
-
-    @torch.inference_mode()
-    def _get_model_predictions(  # type: ignore[misc]
-        self: Hyformer,
-        input_ids: torch.LongTensor,
-        attention_mask: torch.Tensor | None = None,
-        **kwargs: Any,
-    ) -> torch.Tensor:
-        _logits_prediction = self.forward(
-            input_ids=input_ids,
-            attention_mask=attention_mask,
-            task="prediction",
-            **kwargs,
-        )["logits"]
-        if self.prediction_task_type == "classification":  # type: ignore[attr-defined]
-            return torch.sigmoid(_logits_prediction)
-        elif self.prediction_task_type == "regression":  # type: ignore[attr-defined]
-            return _logits_prediction
-        else:
-            raise ValueError("Variable `prediction_task_type` must be either `classification` or `regression`.")

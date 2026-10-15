@@ -8,7 +8,6 @@ import torch
 from loguru import logger
 from tqdm import tqdm
 
-from joint_improvement.utils.chemistry import calculate_validity, has_radicals
 from joint_improvement.utils.data.target_transforms import ZScoreScaler
 
 if TYPE_CHECKING:
@@ -17,9 +16,30 @@ if TYPE_CHECKING:
     from joint_improvement.tokenizers.smiles import SMILESTokenizer
 
 from experiments.offline_optimization.helpers import (
-    calculate_model_predictions,
     manual_docking_target_transform,
 )
+from experiments.offline_optimization_optimized.inference import (
+    calculate_model_predictions,
+    is_valid_and_radical_free,
+)
+
+
+def _truncate_at_eos(samples: torch.Tensor, eos_token_id: int) -> list[torch.Tensor]:
+    """Cut each row of a batched generation at its first EOS token.
+
+    ``generate`` tracks which rows have finished but does not stop sampling for
+    them, so in a batch it keeps appending tokens to a finished row until every
+    row has emitted EOS. ``decode`` skips special tokens rather than stopping at
+    them, so those trailing tokens would otherwise be concatenated onto the
+    molecule. Rows that never emit EOS are returned whole, matching what
+    single-sequence generation produces when it hits the length cap.
+    """
+    truncated: list[torch.Tensor] = []
+    for row in samples:
+        eos_positions = (row == eos_token_id).nonzero()
+        end = int(eos_positions[0].item()) + 1 if eos_positions.numel() else row.size(0)
+        truncated.append(row[:end])
+    return truncated
 
 
 def _model_predictions_to_scores(predictions: torch.Tensor) -> float:
@@ -94,8 +114,12 @@ def sample_solutions(
     rng: np.random.Generator,
     replan_steps: int = 10,
     best_of_n: int = 256,
-) -> tuple[Sequence[str], Sequence[float]]:
-    """Samples new solutions from the model and returns tuples of (SMILES, ranking_score)."""
+) -> tuple[Sequence[str], Sequence[float], Sequence[np.ndarray]]:
+    """Samples new solutions from the model.
+
+    Returns tuples of (SMILES, ranking_score, predicted_[ds, sa, qed]) where the
+    predicted values are on the physical scale (inverse-transformed model predictions).
+    """
     prefix_input_ids = (
         torch.tensor([tokenizer.task_token_ids["lm"], tokenizer.bos_token_id])
         .unsqueeze(0)
@@ -105,33 +129,31 @@ def sample_solutions(
 
     sampled_solutions: list[str] = []
     sampled_scores: list[float] = []
+    sampled_predicted_values: list[np.ndarray] = []
 
     with tqdm(total=num_samples, desc=f"Sampling new solutions using best of {best_of_n}") as pbar:
         
         for idx in range(num_samples):
             
-            valid_smiles = []
-            for _ in range(best_of_n):
-                samples = model.generate(
-                    prefix_input_ids=prefix_input_ids,
-                    max_sequence_length=max_sequence_length - len(prefix_input_ids[0]),
-                    eos_token_id=tokenizer.eos_token_id,
-                    temperature=temperature,
-                    top_k=top_k,
-                    generator=rng,
-                )
-                # samples = samples[-beam_width:]  # take last beam_width of solutions
-                smiles = tokenizer.batch_decode(samples, skip_special_tokens=True)
-                valid_smiles = [
-                    smile
-                    for smile in smiles
-                    if calculate_validity(smile) & (not has_radicals(smile))
-                ]  # SATURN-style safety guards ensuring comparability
-                if len(valid_smiles) == 0:
-                    continue
-                else:
-                    valid_smiles.extend(valid_smiles)
-            
+            # Draw all best-of-n candidates in one batch. `generate` samples each row
+            # independently, so this is the same distribution as n sequential draws
+            # without paying the per-call launch overhead n times.
+            samples = model.generate(
+                prefix_input_ids=prefix_input_ids.repeat(best_of_n, 1),
+                max_sequence_length=max_sequence_length - len(prefix_input_ids[0]),
+                eos_token_id=tokenizer.eos_token_id,
+                temperature=temperature,
+                top_k=top_k,
+                generator=rng,
+            )
+            smiles = [
+                tokenizer.decode(row, skip_special_tokens=True)
+                for row in _truncate_at_eos(samples, tokenizer.eos_token_id)
+            ]
+            valid_smiles = [
+                smile for smile in smiles if is_valid_and_radical_free(smile)
+            ]  # SATURN-style safety guards ensuring comparability
+
             if len(valid_smiles) == 0:
                 continue
             
@@ -150,13 +172,19 @@ def sample_solutions(
             )  # choose the lowest docking score (best)
             best_solution = valid_smiles[best_idx]
             best_score = scores[best_idx]
+            best_predicted_values = np.asarray(predictions[best_idx])
             if best_solution not in sampled_solutions:
                 sampled_solutions.append(best_solution)
                 sampled_scores.append(best_score)
+                sampled_predicted_values.append(best_predicted_values)
             else:
                 continue
             pbar.update(1)
 
     if len(sampled_solutions) > num_samples:
-        return sampled_solutions[:num_samples], sampled_scores[:num_samples]
-    return sampled_solutions, sampled_scores
+        return (
+            sampled_solutions[:num_samples],
+            sampled_scores[:num_samples],
+            sampled_predicted_values[:num_samples],
+        )
+    return sampled_solutions, sampled_scores, sampled_predicted_values

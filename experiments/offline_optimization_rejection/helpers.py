@@ -74,7 +74,7 @@ def load_docking_datasets(
         filtered_sequences = [
             seq for seq, valid in zip(dataset.sequences, valid_mask) if valid
         ]
-        filtered_targets = targets_array[valid_mask].tolist()
+        filtered_targets = targets_array[valid_mask]
         # Create new dataset with filtered data
         dataset._sequences = filtered_sequences
         dataset._targets = filtered_targets
@@ -98,6 +98,7 @@ def load_docking_datasets(
 def save_solutions(
     smiles: Sequence[str],
     objective_values: Sequence[Sequence[float]],
+    predicted_values: Sequence[Sequence[float]] | None = None,
     out_dir: Path | None = None,
     optimization_round: int | None = None,
 ) -> None:
@@ -108,7 +109,12 @@ def save_solutions(
     smiles : Sequence[str]
         List of SMILES strings.
     objective_values : Sequence[Sequence[float]]
-        List of objective value arrays, where each array contains [docking_score, sa, qed].
+        List of objective value arrays, where each array contains [docking_score, sa, qed]
+        as computed by the oracle.
+    predicted_values : Sequence[Sequence[float]] | None, optional
+        List of model-predicted value arrays (physical scale), where each array contains
+        [docking_score, sa, qed]. If provided, stored as "predicted_ds"/"predicted_sa"/
+        "predicted_qed" alongside the oracle values.
     out_dir : Path | None, optional
         Output directory to save the solutions file. If None, no file is saved.
     optimization_round : int | None, optional
@@ -134,16 +140,35 @@ def save_solutions(
                 f"but got {len(obj_vals)} values"
             )
 
+    predicted_values_list: list[list[float]] | None = None
+    if predicted_values is not None:
+        predicted_values_list = [list(pred_vals) for pred_vals in predicted_values]
+        if len(predicted_values_list) != len(smiles_list):
+            raise ValueError(
+                f"Length mismatch: {len(smiles_list)} SMILES but {len(predicted_values_list)} predicted values"
+            )
+        for i, pred_vals in enumerate(predicted_values_list):
+            if len(pred_vals) != 3:
+                raise ValueError(
+                    f"Expected 3 predicted values (docking_score, sa, qed) for SMILES {i}, "
+                    f"but got {len(pred_vals)} values"
+                )
+
     # Create current solutions data with explicit breakdown
-    current_solutions = [
-        {
+    current_solutions = []
+    for i, (smi, obj_vals) in enumerate(zip(smiles_list, objective_values_list, strict=True)):
+        record = {
             "smiles": smi,
             "docking_score": float(obj_vals[0]),
             "sa": float(obj_vals[1]),
             "qed": float(obj_vals[2]),
         }
-        for smi, obj_vals in zip(smiles_list, objective_values_list, strict=True)
-    ]
+        if predicted_values_list is not None:
+            pred_vals = predicted_values_list[i]
+            record["predicted_ds"] = float(pred_vals[0])
+            record["predicted_sa"] = float(pred_vals[1])
+            record["predicted_qed"] = float(pred_vals[2])
+        current_solutions.append(record)
 
     solutions_file = out_dir / "solutions.json"
     if solutions_file.exists():

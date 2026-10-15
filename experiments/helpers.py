@@ -30,6 +30,7 @@ def load_model(
     model_ckpt: Path | str | None = None,
     device: str = "cpu",
     config_dump_dir: Path | str | None = None,
+    discard_predictive_heads: bool = False,
 ) -> Hyformer:
     """Load or initialize Hyformer model.
 
@@ -44,6 +45,8 @@ def load_model(
     config_dump_dir : Path, optional
         Directory to save configuration for reproducibility. If provided,
         saves the loaded model configuration as model_config.json in this directory.
+    discard_predictive_heads : bool, default=False
+        If True, removes weights for predictive heads (e.g., "heads.prediction") from the checkpoint before loading. This is useful when loading a pretrained model for a different prediction task with different output heads.
 
     Returns
     -------
@@ -64,7 +67,9 @@ def load_model(
     if model_ckpt is not None:
         if not model_ckpt.exists():
             raise FileNotFoundError(f"Model checkpoint not found: {model_ckpt}")
-        model.load_pretrained(model_ckpt, device=device)
+        model.load_pretrained(
+            model_ckpt, device=device, discard_predictive_heads=discard_predictive_heads
+        )
         logger.info("Loaded model weights from checkpoint")
     else:
         logger.info("Initialized model from scratch")
@@ -74,7 +79,9 @@ def load_model(
     return model
 
 
-def load_tokenizer(tokenizer_config: Path, config_dump_dir: Path | None = None) -> SMILESTokenizer:
+def load_tokenizer(
+    tokenizer_config: Path, config_dump_dir: Path | None = None
+) -> SMILESTokenizer:
     """Load SMILES tokenizer.
 
     Parameters
@@ -99,7 +106,9 @@ def load_tokenizer(tokenizer_config: Path, config_dump_dir: Path | None = None) 
     return tokenizer
 
 
-def load_dataset(dataset_config_path: Path, config_dump_dir: Path | None = None) -> SequenceDataset:
+def load_dataset(
+    dataset_config_path: Path, config_dump_dir: Path | None = None
+) -> SequenceDataset:
     """Load a single dataset from configuration file.
 
     Parameters
@@ -162,7 +171,9 @@ def create_dataloader(
     elif task_name == "prediction":
         collator = PredictionCollator(tokenizer=tokenizer)
     else:
-        raise ValueError(f"Unknown task: {task_name}. Must be 'lm', 'mlm' or 'prediction'.")
+        raise ValueError(
+            f"Unknown task: {task_name}. Must be 'lm', 'mlm' or 'prediction'."
+        )
 
     return SequenceDataLoader(
         dataset=dataset,

@@ -3,7 +3,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
-from scipy.stats import spearmanr
+from scipy.stats import pearsonr, spearmanr
 
 from joint_improvement.utils.chemistry import (
     calculate_qed_batch,
@@ -12,11 +12,8 @@ from joint_improvement.utils.chemistry import (
 from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS
 from joint_improvement.utils.metrics import (
     calculate_hit_ratio,
-    calculate_hypervolume,
     calculate_intdiv1,
 )
-
-from experiments.offline_optimization.helpers import manual_docking_target_transform
 
 OptimizationMetrics = dict[str, float]
 RegressionMetrics = dict[str, float]
@@ -52,24 +49,10 @@ def calculate_optimization_metrics(
         sa_scores=sa_scores,
     )
 
-    normalized_objective_function_values = manual_docking_target_transform(
-        objective_function_values
-    )
-    normalized_docking_scores = normalized_objective_function_values[:, 0]
-    normalized_sa_scores = normalized_objective_function_values[:, 1]
-    normalized_qed_scores = normalized_objective_function_values[:, 2]
-    hv, r2 = calculate_hypervolume(
-        normalized_docking_scores,
-        normalized_sa_scores,
-        normalized_qed_scores,
-        solutions,
-    )
     current_metrics = {
         "intdiv1": float(intdiv1),
         "hit_ratio_no_constraints": float(hit_ratio_no_constraints),
         "hit_ratio": float(hit_ratio),
-        "hv": float(hv),
-        "r2": float(r2),
     }
 
     if out_dir is not None:
@@ -100,7 +83,7 @@ def calculate_regression_metrics(
 ) -> RegressionMetrics:
     """Calculates the regression metrics for the given predicted and true values.
 
-    Calculates MAE and Spearman correlation for each target separately (DS, SA, QED).
+    Calculates MAE, Spearman, and Pearson correlation for each target separately (DS, SA, QED).
     Expected input shape: (n_samples, 3) for both predicted and true arrays.
     """
     predicted = np.asarray(predicted)
@@ -135,18 +118,26 @@ def calculate_regression_metrics(
         # Calculate Spearman correlation
         spearman_corr = spearmanr(pred_target, true_target).correlation
 
+        # Calculate Pearson correlation
+        pearson_corr = pearsonr(pred_target, true_target).correlation
+
         # Store metrics with target-specific keys
         current_metrics[f"{target_name}_mae"] = float(mae)
         current_metrics[f"{target_name}_spearman_corr"] = float(spearman_corr)
+        current_metrics[f"{target_name}_pearson_corr"] = float(pearson_corr)
 
     # Also calculate overall metrics (averaged across targets)
     overall_mae = np.mean(np.abs(predicted - true))
-    # For overall Spearman, we can calculate it on flattened arrays or average per-target correlations
+    # For overall correlations, we average the per-target correlations
     overall_spearman = np.mean(
         [spearmanr(predicted[:, i], true[:, i]).correlation for i in range(num_targets)]
     )
+    overall_pearson = np.mean(
+        [pearsonr(predicted[:, i], true[:, i]).correlation for i in range(num_targets)]
+    )
     current_metrics["overall_mae"] = float(overall_mae)
     current_metrics["overall_spearman_corr"] = float(overall_spearman)
+    current_metrics["overall_pearson_corr"] = float(overall_pearson)
 
     if out_dir is not None:
         metrics_file = out_dir / "regression_metrics.json"
