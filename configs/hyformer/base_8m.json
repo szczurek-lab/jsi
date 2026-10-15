@@ -6,5 +6,5 @@
   "max_seq_len": 128,
   "attn_dropout_p": 0.0,
   "rms_norm_eps": 1e-5,
-  "generator_type": "unconditional"
+  "generator_type": "gumbeldore"
 }

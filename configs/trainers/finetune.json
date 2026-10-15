@@ -9,7 +9,7 @@
   "warmup_ratio": 0.1,
   "min_lr": 1e-6,
   "decay_lr": true,
-  "dtype": "float32",
+  "dtype": "bfloat16",
   "log_every_n_iterations": 10,
   "checkpoint_every_n_epochs": null,
   "patience": 2,

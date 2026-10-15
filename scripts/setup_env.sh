@@ -204,7 +204,7 @@ if [ -n "$ENV_DIR" ]; then
   ENV_SPEC="-p"
   ENV_LOCATION="$ENV_DIR"
   if [ -d "$ENV_DIR" ]; then
-    # micromamba refuses to create into an existing non-conda directory.
+    # mamba refuses to create into an existing non-conda directory (even if empty).
     # Treat an existing directory as an env only if it has conda metadata.
     if [ -d "$ENV_DIR/conda-meta" ]; then
       ENV_EXISTS=true
