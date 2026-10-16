@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "joint-improvement"
-version = "0.0.1"
+name = "jsi"
+version = "1.0.0"
 description = "Official repository for Joint Self-Improvement paper."
 authors = [
   {name = "Serra Korkmaz", email = "serra.korkmaz@helmholtz-munich.de"},
@@ -23,6 +23,7 @@ dependencies = [
   "pandas",
   "loguru",
   "scikit-learn",
+  "rdkit",
 ]
 
 [project.optional-dependencies]
@@ -31,16 +32,23 @@ dev = [
     "pre-commit>=3.0.0",
     "ruff"
 ]
-chemistry = [
-    "rdkit",
+notebook = [
+    "ipykernel",
+    "matplotlib",
 ]
 chemprop = [
     "chemprop",
 ]
-docking = [
+# Docking is Linux-only (the bundled QuickVina2 binary is Linux x86-64).
+docking-cpu = [
     "openbabel-wheel",
-    "rdkit",
 ]
+# Also needs a manually built QuickVina2-GPU binary, see README.
+docking-gpu = [
+    "openbabel-wheel",
+]
+# Placeholder for peptide-specific dependencies.
+peptides = []
 
 [tool.ruff]
 line-length = 120

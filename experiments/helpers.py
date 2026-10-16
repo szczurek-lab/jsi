@@ -7,15 +7,17 @@ from dataclasses import asdict
 from pathlib import Path  # noqa: TC003
 from typing import TYPE_CHECKING, Any
 
+import torch
+
 if TYPE_CHECKING:
     import argparse
 
 from loguru import logger
 
-from joint_improvement.hyformer import Hyformer, HyformerConfig
-from joint_improvement.tokenizers import SMILESTokenizer, SMILESTokenizerConfig
-from joint_improvement.trainers.multitask import MultiTaskTrainer, TrainerConfig
-from joint_improvement.utils import (
+from jsi.hyformer import Hyformer, HyformerConfig
+from jsi.tokenizers import SMILESTokenizer, SMILESTokenizerConfig
+from jsi.trainers.multitask import MultiTaskTrainer, TrainerConfig
+from jsi.utils import (
     LMCollator,
     MLMCollator,
     PredictionCollator,
@@ -141,6 +143,7 @@ def create_dataloader(
     num_workers: int,
     device: str,
     shuffle: bool,
+    max_length: int = 128,
 ) -> SequenceDataLoader:
     """Create a single dataloader from dataset and tokenizer.
 
@@ -165,11 +168,11 @@ def create_dataloader(
         Configured dataloader.
     """
     if task_name == "lm":
-        collator = LMCollator(tokenizer=tokenizer)
+        collator = LMCollator(tokenizer=tokenizer, max_length=max_length)
     elif task_name == "mlm":
-        collator = MLMCollator(tokenizer=tokenizer)
+        collator = MLMCollator(tokenizer=tokenizer, max_length=max_length)
     elif task_name == "prediction":
-        collator = PredictionCollator(tokenizer=tokenizer)
+        collator = PredictionCollator(tokenizer=tokenizer, max_length=max_length)
     else:
         raise ValueError(
             f"Unknown task: {task_name}. Must be 'lm', 'mlm' or 'prediction'."

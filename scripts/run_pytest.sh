@@ -19,7 +19,7 @@ Usage:
 Notes:
   - This script MUST run pytest via mamba/micromamba (not via an activated shell).
   - For Cursor "Source Control" commits, the simplest persistent option is:
-      git config joint-improvement.envPrefix /absolute/path/to/conda-env
+      git config jsi.envPrefix /absolute/path/to/conda-env
     Then you can run this script with no --prefix.
 EOF
 }
@@ -81,7 +81,7 @@ if [ -z "${ENV_PREFIX}" ]; then
     ENV_PREFIX="${JOINT_IMPROVEMENT_ENV_PREFIX:-}"
 fi
 if [ -z "${ENV_PREFIX}" ]; then
-    ENV_PREFIX="$(git -C "${PROJECT_ROOT}" config --get joint-improvement.envPrefix || true)"
+    ENV_PREFIX="$(git -C "${PROJECT_ROOT}" config --get jsi.envPrefix || true)"
 fi
 
 if [ -z "${ENV_PREFIX}" ]; then
@@ -90,10 +90,9 @@ if [ -z "${ENV_PREFIX}" ]; then
     exit 2
 fi
 if [ ! -d "${ENV_PREFIX}" ]; then
-    echo "Error: joint-improvement env prefix not found: ${ENV_PREFIX}" >&2
-    echo "Create it with one of:" >&2
-    echo "  - bash scripts/setup_env_mamba.sh --prefix \"${ENV_PREFIX}\"" >&2
-    echo "  - bash scripts/setup_env_micromamba.sh --prefix \"${ENV_PREFIX}\"" >&2
+    echo "Error: jsi env prefix not found: ${ENV_PREFIX}" >&2
+    echo "Create it with:" >&2
+    echo "  bash scripts/setup_env.sh --prefix \"${ENV_PREFIX}\"" >&2
     exit 1
 fi
 if [ ! -d "${ENV_PREFIX}/conda-meta" ]; then

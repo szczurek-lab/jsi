@@ -1,4 +1,4 @@
-name: joint-improvement
+name: jsi
 channels:
   - conda-forge
 dependencies:

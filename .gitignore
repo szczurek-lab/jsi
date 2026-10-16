@@ -241,3 +241,6 @@ scratch/
 
 # logs
 logs/
+
+# Claude Code
+.claude/

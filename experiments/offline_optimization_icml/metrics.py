@@ -5,12 +5,12 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import pearsonr, spearmanr
 
-from joint_improvement.utils.chemistry import (
+from jsi.utils.chemistry import (
     calculate_qed_batch,
     calculate_sa_batch,
 )
-from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS
-from joint_improvement.utils.metrics import (
+from jsi.utils.chemistry.docking import DOCKING_THRESHOLDS
+from jsi.utils.metrics import (
     calculate_hit_ratio,
     calculate_intdiv1,
 )

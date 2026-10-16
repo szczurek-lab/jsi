@@ -46,8 +46,8 @@ from experiments.offline_optimization_rejection.sample import (
     oracle_fn,
     sample_solutions,
 )  # noqa: E402
-from joint_improvement.utils import SequenceDataLoader, set_seed  # noqa: E402
-from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS  # noqa: E402
+from jsi.utils import SequenceDataLoader, set_seed  # noqa: E402
+from jsi.utils.chemistry.docking import DOCKING_THRESHOLDS  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:

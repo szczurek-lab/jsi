@@ -7,16 +7,16 @@ import numpy as np
 from loguru import logger
 
 from experiments.helpers import load_dataset
-from joint_improvement.tokenizers import SMILESTokenizer
-from joint_improvement.hyformer import Hyformer
-from joint_improvement.utils import (
+from jsi.tokenizers import SMILESTokenizer
+from jsi.hyformer import Hyformer
+from jsi.utils import (
     SequenceDataset,
     SequenceDataLoader,
     PredictionCollator,
     LMCollator,
 )
-from joint_improvement.utils.data.target_transforms import ZScoreScaler
-from joint_improvement.utils.memory import free_gpu_memory
+from jsi.utils.data.target_transforms import ZScoreScaler
+from jsi.utils.memory import free_gpu_memory
 
 
 def filter_flat_generation_dict(d: dict, indices: Sequence[int]) -> dict:

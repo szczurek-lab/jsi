@@ -1,122 +1,28 @@
 import json
-from collections.abc import Callable, Sequence
+import random
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 import numpy as np
-from scipy.stats import spearmanr
+from loguru import logger
 
-from experiments.helpers import load_dataset
-from joint_improvement.utils import SequenceDataset
-from joint_improvement.utils.chemistry import (
-    calculate_qed_batch,
-    calculate_sa_batch,
-)
-from joint_improvement.utils.chemistry.docking import DOCKING_THRESHOLDS
-from joint_improvement.utils.metrics import (
-    calculate_hit_ratio,
-    calculate_hypervolume,
-    calculate_intdiv1,
-)
+try:
+    from rdkit import Chem, DataStructs
+    from rdkit.Chem import rdMolDescriptors
 
-OptimizationMetrics = dict[str, float]
-RegressionMetrics = dict[str, float]
+    _RDKIT_AVAILABLE = True
+except ImportError:
+    _RDKIT_AVAILABLE = False
+    Chem = None
+    DataStructs = None
+    rdMolDescriptors = None
 
-
-def docking_target_transform(target: np.ndarray) -> np.ndarray:
-    """Transform the docking targets to the desired range [0, 1]."""
-    return np.array(
-        [
-            -target[0] / 20,  # docking score
-            (10 - target[1]) / 9,  # sa
-            target[2],  # qed
-        ],
-        dtype=np.float32,
-    )
-
-
-def inverse_docking_target_transform(target: np.ndarray) -> np.ndarray:
-    """Inverse transform to convert normalized docking targets back to original scale."""
-    return np.array(
-        [
-            -target[0] * 20,  # docking score: inverse of -x/20
-            10 - target[1] * 9,  # sa: inverse of (10-x)/9
-            target[2],  # qed: identity transform
-        ],
-        dtype=np.float32,
-    )
-
-
-def load_docking_dataset(
-    dataset_config_path: Path, config_dump_dir: Path | None = None
-) -> SequenceDataset:
-    """Load a single docking dataset from configuration file and apply the docking target transform."""
-    dataset = load_dataset(dataset_config_path, config_dump_dir)
-    dataset.target_transforms = [docking_target_transform]
-    return dataset
+from jsi.utils.chemistry.docking import DOCKING_THRESHOLDS
 
 
 def get_optimization_threshold(target: str) -> float:
     """Returns the optimization threshold for the given target."""
     return DOCKING_THRESHOLDS[target]
-
-
-
-
-def calculate_optimization_metrics(
-    smiles: Sequence[str],
-    objective_scores: Sequence[float],
-    threshold: float,
-    out_dir: Path | None = None,
-    optimization_round: int | None = None,
-) -> OptimizationMetrics:
-    """Calculates the optimization metrics for the given smiles and objective scores."""
-    smiles = np.array(smiles, dtype=str)
-    objective_scores = np.array(objective_scores, dtype=float)
-
-    intdiv1 = calculate_intdiv1(smiles)
-    qed_scores = calculate_qed_batch(smiles)
-    sa_scores = calculate_sa_batch(smiles)
-    hit_ratio_no_constraints = calculate_hit_ratio(
-        objective_scores=objective_scores, objective_threshold=threshold
-    )
-    hit_ratio = calculate_hit_ratio(
-        objective_scores=objective_scores,
-        objective_threshold=threshold,
-        qed_scores=qed_scores,
-        sa_scores=sa_scores,
-    )
-    normalized_docking_scores = -objective_scores / 20
-    normalized_sa_scores = (10 - sa_scores) / 9
-    normalized_qed_scores = qed_scores
-    hv, r2 = calculate_hypervolume(
-        normalized_docking_scores, normalized_qed_scores, normalized_sa_scores, smiles
-    )
-    current_metrics = {
-        "intdiv1": float(intdiv1),
-        "hit_ratio_no_constraints": float(hit_ratio_no_constraints),
-        "hit_ratio": float(hit_ratio),
-        "hv": float(hv),
-        "r2": float(r2),
-    }
-
-    if out_dir is not None:
-        metrics_file = out_dir / "optimization_metrics.json"
-        if metrics_file.exists():
-            with open(metrics_file) as f:
-                all_metrics = json.load(f)
-            if optimization_round is not None:
-                all_metrics[f"round_{optimization_round}"] = current_metrics
-            else:
-                all_metrics.update(current_metrics)
-        else:
-            if optimization_round is not None:
-                all_metrics = {f"round_{optimization_round}": current_metrics}
-            else:
-                all_metrics = current_metrics
-        with open(metrics_file, "w") as f:
-            json.dump(all_metrics, f, indent=2)
-
-    return current_metrics
 
 
 def save_solutions(
@@ -126,7 +32,7 @@ def save_solutions(
     optimization_round: int | None = None,
 ) -> None:
     """Saves SMILES strings with their corresponding objective values to a JSON file.
-    
+
     Parameters
     ----------
     smiles : Sequence[str]
@@ -150,11 +56,11 @@ def save_solutions(
             f"Length mismatch: {len(smiles_list)} SMILES but {len(objective_values_list)} objective values"
         )
 
-    # Validate that each objective value has exactly 3 components
+    # Validate that each objective value has 3 or 4 components (3: docking, sa, qed; 4: adds tanimoto_similarity)
     for i, obj_vals in enumerate(objective_values_list):
-        if len(obj_vals) != 3:
+        if len(obj_vals) not in (3, 4):
             raise ValueError(
-                f"Expected 3 objective values (docking_score, sa, qed) for SMILES {i}, "
+                f"Expected 3 or 4 objective values (docking_score, sa, qed[, tanimoto_similarity]) for SMILES {i}, "
                 f"but got {len(obj_vals)} values"
             )
 
@@ -165,8 +71,9 @@ def save_solutions(
             "docking_score": float(obj_vals[0]),
             "sa": float(obj_vals[1]),
             "qed": float(obj_vals[2]),
+            **({"tanimoto_similarity": float(obj_vals[3])} if len(obj_vals) >= 4 else {}),
         }
-        for smi, obj_vals in zip(smiles_list, objective_values_list)
+        for smi, obj_vals in zip(smiles_list, objective_values_list, strict=False)
     ]
 
     solutions_file = out_dir / "solutions.json"
@@ -191,36 +98,85 @@ def save_solutions(
         json.dump(all_solutions, f, indent=2)
 
 
-def calculate_regression_metrics(
-    predicted: Sequence[float],
-    true: Sequence[float],
-    inverse_transform: Callable[[np.ndarray], np.ndarray],
-    out_dir: Path | None = None,
-    optimization_round: int | None = None,
-) -> RegressionMetrics:
-    """Calculates the regression metrics for the given predicted and true values."""
-    predicted = inverse_transform(np.array(predicted, dtype=np.float32))
-    true = inverse_transform(np.array(true, dtype=np.float32))
-    mae = np.mean(np.abs(predicted - true))
-    spearman_corr = spearmanr(predicted, true).correlation
-    current_metrics = {"mae": float(mae), "spearman_corr": float(spearman_corr)}
+def randomize_smiles(smiles: str) -> str:
+    """Shuffle atom numbering to generate a randomized SMILES string.
 
-    if out_dir is not None:
-        metrics_file = out_dir / "regression_metrics.json"
-        if metrics_file.exists():
-            with open(metrics_file) as f:
-                all_metrics = json.load(f)
-            if optimization_round is not None:
-                all_metrics[f"round_{optimization_round}"] = current_metrics
-            else:
-                all_metrics.update(current_metrics)
-        else:
-            if optimization_round is not None:
-                all_metrics = {f"round_{optimization_round}": current_metrics}
-            else:
-                all_metrics = current_metrics
-        with open(metrics_file, "w") as f:
-            json.dump(all_metrics, f, indent=2)
+    Parameters
+    ----------
+    smiles : str
+        Input SMILES string.
 
-    return current_metrics
+    Returns
+    -------
+    str
+        Randomized SMILES string. Returns original if randomization fails.
+    """
+    if not _RDKIT_AVAILABLE:
+        raise ImportError("RDKit is required for SMILES randomization.")
 
+    try:
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            return smiles
+        new_atom_order = list(range(mol.GetNumHeavyAtoms()))
+        random.shuffle(new_atom_order)
+        randomized = Chem.RenumberAtoms(mol, new_atom_order)
+        return Chem.MolToSmiles(randomized, canonical=False, isomericSmiles=True)
+    except Exception:
+        return smiles
+
+
+def randomize_smiles_batch(smiles_batch: Iterable[str], existing: set[str] | None = None) -> list[str]:
+    """Randomize a batch of SMILES strings, filtering out duplicates.
+
+    Parameters
+    ----------
+    smiles_batch : Iterable[str]
+        Batch of SMILES strings to randomize.
+    existing : Optional[Set[str]], optional
+        Set of existing SMILES to avoid duplicates. If None, creates a new set.
+
+    Returns
+    -------
+    list[str]
+        List of randomized SMILES strings (duplicates filtered out).
+    """
+    if existing is None:
+        existing = set()
+    randomized: list[str] = []
+    for original in smiles_batch:
+        augmented = randomize_smiles(original)
+        if augmented in existing:
+            continue
+        existing.add(augmented)
+        randomized.append(augmented)
+    return randomized
+
+
+def load_training_dataset_fingerprints(train_dataset_path: Path) -> list:
+    """Load the training set and precompute Morgan fingerprints for novelty scoring."""
+    logger.info(f"Loading training dataset from: {train_dataset_path}")
+    train_data = np.load(train_dataset_path)
+    train_smiles = train_data["sequence"].tolist()
+    logger.info(f"Loaded {len(train_smiles)} training molecules")
+
+    logger.info("Computing fingerprints for training molecules...")
+    train_fingerprints = []
+    for smi in train_smiles:
+        mol = Chem.MolFromSmiles(smi)
+        if mol is not None:
+            fp = rdMolDescriptors.GetMorganFingerprintAsBitVect(mol, radius=2, nBits=2048)
+            train_fingerprints.append(fp)
+
+    logger.info(f"Computed fingerprints for {len(train_fingerprints)} valid training molecules")
+    return train_fingerprints
+
+
+def max_tanimoto_similarity_to_training(query_smiles: str, train_fingerprints: list) -> float:
+    """Return the highest Tanimoto similarity between a molecule and the training set."""
+    mol = Chem.MolFromSmiles(query_smiles)
+    if mol is None or len(train_fingerprints) == 0:
+        return 0.0
+    query_fp = rdMolDescriptors.GetMorganFingerprintAsBitVect(mol, radius=2, nBits=2048)
+    similarities = DataStructs.BulkTanimotoSimilarity(query_fp, train_fingerprints)
+    return float(np.max(similarities))
