@@ -224,6 +224,7 @@ __marimo__/
 
 # Results
 results/
+model_ckpt/
 configs/legacy/
 
 # Data
