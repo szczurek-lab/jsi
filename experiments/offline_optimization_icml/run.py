@@ -31,18 +31,18 @@ from experiments.helpers import (
     load_tokenizer,
     load_trainer,
 )  # noqa: E402
-from experiments.offline_optimization.helpers import (  # noqa: E402
+from experiments.offline_optimization_icml.helpers import (  # noqa: E402
     load_docking_datasets,
     save_solutions,
     free_memory,
 )
-from experiments.offline_optimization.metrics import (  # noqa: E402
+from experiments.offline_optimization_icml.metrics import (  # noqa: E402
     calculate_optimization_metrics,
     calculate_regression_metrics,
     get_optimization_threshold,
 )
-from experiments.offline_optimization.oracle import oracle_call  # noqa: E402
-from experiments.offline_optimization.sample import (
+from experiments.offline_optimization_icml.oracle import oracle_call  # noqa: E402
+from experiments.offline_optimization_icml.sample import (
     oracle_fn,
     sample_solutions,
 )  # noqa: E402
@@ -207,6 +207,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=1.0,
         help="Minimum nucleus top-p for sampling new solutions (default: 1.0).",
     )
+    parser.add_argument(
+        "--stop-after-regression-metrics",
+        action="store_true",
+        help="Exit after the first round's regression metrics are calculated, skipping sampling and oracle evaluation.",
+    )
     return parser
 
 
@@ -223,9 +228,10 @@ def main() -> None:
     rng = np.random.default_rng(args.seed)
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Store solutions as tuples of (SMILES, predicted_score) where predicted_score is a float used for ranking
+    # Store solutions as tuples of (SMILES, ranking_score, predicted_[ds, sa, qed])
     solutions: list[str] = []
     scores: list[float] = []
+    predicted_values: list[np.ndarray] = []
     threshold = get_optimization_threshold(args.target)
 
     ###
@@ -237,9 +243,9 @@ def main() -> None:
         test_dataset_config_path=args.test_dataset_config,
         config_dump_dir=args.output_dir,
     )
-    args.oracle_budget = args.oracle_budget - len(datasets["offline"])
+    args.oracle_budget = max(0, args.oracle_budget - len(datasets["offline"]))
     logger.info(
-        f"Loaded {len(datasets['offline'])} solutions from offline dataset. Oracle budget updated to: {len(solutions)}"
+        f"Loaded {len(datasets['offline'])} solutions from offline dataset. Oracle budget updated to: {args.oracle_budget}"
     )
 
     tokenizer = load_tokenizer(args.tokenizer_config, config_dump_dir=args.output_dir)
@@ -317,18 +323,17 @@ def main() -> None:
         )
         free_memory(trainer)
 
+        if args.stop_after_regression_metrics:
+            logger.info(
+                "Stopping after regression metrics as requested by --stop-after-regression-metrics"
+            )
+            return
+
         ###
         # 2. Sample new solutions from the model
         ###
-        
-        current_advantage_constant = advantage_scheduler.get_value()
-        logger.info(
-            f"Self-improvement round {optimization_round}: "
-            f"advantage_constant = {current_advantage_constant:.6g} "
-            f"(scheduler step {advantage_scheduler.current_step})"
-        )
         model.eval()
-        _sampled_solutions, _sampled_scores = sample_solutions(
+        _sampled_solutions, _sampled_scores, _sampled_predicted_values = sample_solutions(
             tokenizer=tokenizer,
             model=model,
             advantage_fn=lambda x: x,
@@ -340,25 +345,27 @@ def main() -> None:
             top_k=args.top_k,
             beam_width=args.beam_width,
             num_rounds=args.num_rounds,
-            advantage_constant=current_advantage_constant,
+            advantage_constant=args.advantage_constant,
             normalize_advantage_value=args.normalize_advantage_value,
             min_nucleus_top_p=args.min_nucleus_top_p,
             target_transforms=datasets["offline"].target_transforms,
             rng=rng,
         )
-        advantage_scheduler.step()
 
-        # Extend solutions with tuples of (SMILES, score)
-        for solution, score in zip(_sampled_solutions, _sampled_scores):
+        # Extend solutions with tuples of (SMILES, score, predicted [ds, sa, qed])
+        for solution, score, predicted in zip(
+            _sampled_solutions, _sampled_scores, _sampled_predicted_values
+        ):
             if solution not in solutions:
                 solutions.append(solution)
                 scores.append(score)
-        
+                predicted_values.append(predicted)
+
         ###
         # 3. Augment the offline dataset with new solutions
         ###
         datasets["offline"].append(
-            sequences=_sampled_solutions, targets=_sampled_scores
+            sequences=_sampled_solutions, targets=_sampled_predicted_values
         )
         logger.info(f"Augmented offline dataset with {len(_sampled_solutions)} solutions")
 
@@ -366,15 +373,16 @@ def main() -> None:
     # Evaluate final solutions
     ###
     logger.info(f"Sampled {len(solutions)} solutions")
-    if len(solutions) > args.oracle_budget:
+    if args.oracle_budget > 0 and len(solutions) > args.oracle_budget:
         # Sort by predicted score (descending, higher is better) and take top solutions
-        # Zip solutions and scores together, sort by score, then unzip
-        solutions_with_scores = list(zip(solutions, scores))
+        # Zip solutions, scores and predicted values together, sort by score, then unzip
+        solutions_with_scores = list(zip(solutions, scores, predicted_values))
         solutions_with_scores.sort(key=lambda x: x[1], reverse=True)
         solutions_with_scores = solutions_with_scores[: args.oracle_budget]
-        solutions, scores = zip(*solutions_with_scores)
+        solutions, scores, predicted_values = zip(*solutions_with_scores)
         solutions = list(solutions)
         scores = list(scores)
+        predicted_values = list(predicted_values)
         assert len(solutions) == args.oracle_budget
 
     objective_function_values = oracle_call(
@@ -387,7 +395,12 @@ def main() -> None:
     logger.info(
         f"Optimization metrics for offline optimization: {optimization_metrics}"
     )
-    save_solutions(solutions, objective_function_values, out_dir=args.output_dir)
+    save_solutions(
+        solutions,
+        objective_function_values,
+        predicted_values=predicted_values,
+        out_dir=args.output_dir,
+    )
 
 
 if __name__ == "__main__":

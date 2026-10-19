@@ -8,8 +8,10 @@ import torch
 def reward_call(predictions: torch.Tensor) -> torch.Tensor:
     """Compute reward scores from Z-score model predictions.
 
-    Negates DS and SA (lower-is-better objectives) and averages all three
-    into a single scalar per sample.
+    Negates DS and SA (lower-is-better objectives) and combines all three into a
+    single scalar per sample as a weighted sum, with DS weighted twice as heavily
+    as SA and QED. The weights sum to 1, so the reward keeps the scale of the
+    previous uniform average.
 
     Parameters
     ----------
@@ -24,7 +26,7 @@ def reward_call(predictions: torch.Tensor) -> torch.Tensor:
     ds_reward = (-1) * predictions[:, 0]
     sa_reward = (-1) * predictions[:, 1]
     qed_reward = predictions[:, 2]
-    return (ds_reward + sa_reward + qed_reward) / 3
+    return 0.5 * ds_reward + 0.25 * sa_reward + 0.25 * qed_reward
 
 
 def reward_fn(

@@ -81,7 +81,9 @@ def load_docking_datasets(
         filtered_sequences = [
             seq for seq, valid in zip(dataset.sequences, valid_mask) if valid
         ]
-        filtered_targets = targets_array[valid_mask].tolist()
+        # Keep as an ndarray: SequenceDataset stores _targets as one, and append()
+        # requires it (self._targets.ndim).
+        filtered_targets = targets_array[valid_mask]
         # Create new dataset with filtered data
         dataset._sequences = filtered_sequences
         dataset._targets = filtered_targets

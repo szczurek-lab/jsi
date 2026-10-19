@@ -94,18 +94,23 @@ def sample_solutions(
     rng: np.random.Generator,
     replan_steps: int = 10,
     cast_solutions: bool | None = None,
-) -> tuple[Sequence[str], Sequence[float]]:
-    """Samples new solutions from the model and returns tuples of (SMILES, ranking_score)."""
+) -> tuple[Sequence[str], Sequence[float], Sequence[np.ndarray]]:
+    """Samples new solutions from the model.
+
+    Returns tuples of (SMILES, ranking_score, predicted_[ds, sa, qed]) where the
+    predicted values are on the physical scale (inverse-transformed model predictions).
+    """
     prefix_input_ids = (
         torch.tensor([tokenizer.task_token_ids["lm"], tokenizer.bos_token_id])
         .unsqueeze(0)
         .to(device)
     )
-    
+
     oracle = partial(oracle_fn, tokenizer=tokenizer, target_transforms=target_transforms, model=model, device=device)
 
     sampled_solutions: list[str] = []
     sampled_scores: list[float] = []
+    sampled_predicted_values: list[np.ndarray] = []
 
     with tqdm(total=num_samples, desc="Sampling new solutions") as pbar:
         
@@ -151,13 +156,19 @@ def sample_solutions(
             )  # choose the lowest docking score (best)
             best_solution = valid_smiles[best_idx]
             best_score = scores[best_idx]
+            best_predicted_values = np.asarray(predictions[best_idx])
             if best_solution not in sampled_solutions:
                 sampled_solutions.append(best_solution)
                 sampled_scores.append(best_score)
+                sampled_predicted_values.append(best_predicted_values)
             else:
                 continue
             pbar.update(1)
 
     if len(sampled_solutions) > num_samples:
-        return sampled_solutions[:num_samples], sampled_scores[:num_samples]
-    return sampled_solutions, sampled_scores
+        return (
+            sampled_solutions[:num_samples],
+            sampled_scores[:num_samples],
+            sampled_predicted_values[:num_samples],
+        )
+    return sampled_solutions, sampled_scores, sampled_predicted_values

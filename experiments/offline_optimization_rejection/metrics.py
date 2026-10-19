@@ -12,11 +12,8 @@ from jsi.utils.chemistry import (
 from jsi.utils.chemistry.docking import DOCKING_THRESHOLDS
 from jsi.utils.metrics import (
     calculate_hit_ratio,
-    calculate_hypervolume,
     calculate_intdiv1,
 )
-
-from experiments.offline_optimization.helpers import manual_docking_target_transform
 
 OptimizationMetrics = dict[str, float]
 RegressionMetrics = dict[str, float]
@@ -52,24 +49,10 @@ def calculate_optimization_metrics(
         sa_scores=sa_scores,
     )
 
-    normalized_objective_function_values = manual_docking_target_transform(
-        objective_function_values
-    )
-    normalized_docking_scores = normalized_objective_function_values[:, 0]
-    normalized_sa_scores = normalized_objective_function_values[:, 1]
-    normalized_qed_scores = normalized_objective_function_values[:, 2]
-    hv, r2 = calculate_hypervolume(
-        normalized_docking_scores,
-        normalized_sa_scores,
-        normalized_qed_scores,
-        solutions,
-    )
     current_metrics = {
         "intdiv1": float(intdiv1),
         "hit_ratio_no_constraints": float(hit_ratio_no_constraints),
         "hit_ratio": float(hit_ratio),
-        "hv": float(hv),
-        "r2": float(r2),
     }
 
     if out_dir is not None:
