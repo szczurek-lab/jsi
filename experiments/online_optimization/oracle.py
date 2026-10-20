@@ -309,12 +309,6 @@ def create_docking_oracle_zscore(
             docking_score=docking_score, sa_raw=sa_raw, qed=qed, stats=stats, weights=reward_weights
         )
 
-        # Apply Tanimoto similarity penalty (same as run_oracle.py)
-        # SIMILARITY_THRESHOLD = 0.4
-        # if max_sim > SIMILARITY_THRESHOLD:
-        #    penalty_factor = 1.0 - ((max_sim - SIMILARITY_THRESHOLD) / (1.0 - SIMILARITY_THRESHOLD))
-        #    combined_score = combined_score * penalty_factor
-
         return float(combined_score)
 
     return oracle_fn

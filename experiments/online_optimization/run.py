@@ -1,4 +1,4 @@
-"""Oracle-guided online optimization script (z-score oracle) for Joint Self-Improvement."""
+"""Oracle-guided online optimization script for Joint Self-Improvement."""
 
 from __future__ import annotations
 
@@ -283,7 +283,7 @@ def main() -> None:
         cache_before_sampling = set(oracle_cache.keys())
         logger.info(f"Starting Gumbeldore sampling (beam_width={args.beam_width}, num_rounds={args.num_rounds})...")
 
-        sampled_solutions, _sampled_scores, _ = sample_new_solutions(
+        sampled_solutions = sample_new_solutions(
             tokenizer=tokenizer,
             model=model,
             advantage_fn=lambda x: x,
