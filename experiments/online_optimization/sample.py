@@ -1,4 +1,4 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -42,8 +42,8 @@ def sample_new_solutions(
     normalize_advantage_value: bool,
     min_nucleus_top_p: float,
     rng: np.random.Generator | None = None,
-) -> tuple[Sequence[str], Sequence[float], Sequence[str]]:
-    """Samples new solutions from the model using a SINGLE Gumbeldore run (like reference script).
+) -> list[str]:
+    """Samples new solutions from the model using a SINGLE Gumbeldore run.
 
     Runs Gumbeldore once with beam_width and num_rounds, collects ALL unique valid molecules
     from all rounds, then returns them. This matches the reference script's behavior where
@@ -51,9 +51,8 @@ def sample_new_solutions(
 
     Returns
     -------
-    - sampled_solutions: All unique valid molecules from this single Gumbeldore run
-    - sampled_scores: Oracle scores for all sampled solutions
-    - all_valid_smiles: Same as sampled_solutions (all unique valid molecules from this run)
+    - sampled_solutions: All unique valid molecules from this single Gumbeldore run. Their scores are in the
+      oracle cache held by ``oracle`` (populated during ``model.generate``).
     """
     prefix_input_ids = torch.tensor([tokenizer.task_token_ids["lm"], tokenizer.bos_token_id]).unsqueeze(0).to(device)
 
@@ -101,26 +100,8 @@ def sample_new_solutions(
 
     logger.info(f"Found {len(valid_smiles)} valid molecules (out of {len(smiles)} decoded)")
 
-    # Get unique valid molecules and their oracle scores
-    # Oracle was already called during Gumbeldore, but we need to get scores for tracking
-    sampled_solutions: list[str] = []
-    sampled_scores: list[float] = []
-    seen_smiles: set[str] = set()
-
-    for smile in valid_smiles:
-        if smile not in seen_smiles:
-            seen_smiles.add(smile)
-            # Encode smile and manually add task token + BOS to match format expected by oracle
-            # Format: [task_token_id, bos_token_id, ...smiles_tokens...]
-            encoded_smile = tokenizer.encode(smile, add_special_tokens=False)
-            input_ids = [tokenizer.task_token_ids["lm"], tokenizer.bos_token_id] + encoded_smile
-            input_tensor = torch.tensor(input_ids, dtype=torch.long, device=device)
-            score = oracle(input_tensor)  # Oracle should use cache if available
-            sampled_solutions.append(smile)
-            sampled_scores.append(score)
+    sampled_solutions = list(dict.fromkeys(valid_smiles))
 
     logger.info(f"Collected {len(sampled_solutions)} unique valid molecules from this Gumbeldore run")
 
-    # Return all unique valid molecules from this single run
-    all_valid_smiles_tracked = list(sampled_solutions)  # Same as sampled_solutions in single-run mode
-    return sampled_solutions, sampled_scores, all_valid_smiles_tracked
+    return sampled_solutions
