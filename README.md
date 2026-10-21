@@ -96,6 +96,7 @@ Docking score optimization in the offline setting, evaluated by hit ratio (%, â†
 | GeneticGFN | 8.893 (1.532) | 0.767 (0.252) | 56.910 (2.730) | 2.760 (0.907) | 10.693 (1.927) |
 | RaM | 38.373 (5.196) | 5.712 (5.382) | 62.932 (9.472) | 10.732 (4.771) | 33.189 (7.850) |
 | **JSI (ours)** | **45.628 (11.653)** | **5.831 (2.040)** | **76.940 (4.442)** | **21.637 (4.607)** | **42.001 (4.344)** |
+
  
 To reproduce the above results for a given target protein (`parp1`, `fa7`, `5ht1b`, `braf` or `jak2`) and seed (`0`â€“`9`), run:
 
@@ -103,6 +104,18 @@ To reproduce the above results for a given target protein (`parp1`, `fa7`, `5ht1
 SEED=0
 TARGET_PROTEIN=braf
 ORACLE_BUDGET=3000
+
+# Best hyperparameters (see table below)
+BEAM_WIDTH=128
+ADVANTAGE_CONSTANT=1.0
+NUM_ROUNDS=8
+
+# Fixed sampling parameters TODO: hide and make default in the final script
+TEMPERATURE=0.9
+TOP_K=0
+NUM_SELF_IMPROVEMENT_ROUNDS=1
+NORMALIZE_ADVANTAGE_VALUE=True
+MIN_NUCLEUS_TOP_P=1.0
 
 python experiments/offline_optimization/run.py \
     --output-dir results/offline_optimization/${TARGET_PROTEIN}/seed_${SEED} \
@@ -112,11 +125,27 @@ python experiments/offline_optimization/run.py \
     --tokenizer-config configs/tokenizers/smiles/zinc250k \
     --model-config configs/hyformer/docking.json \
     --model-ckpt /path/to/pretrained/checkpoint \
-    --trainer-config configs/trainers/finetune.json \
+    --trainer-config configs/trainers/offline_molecular_optimization/finetune.json \
     --target ${TARGET_PROTEIN} \
     --seed ${SEED} \
-    --oracle-budget ${ORACLE_BUDGET}
+    --oracle-budget ${ORACLE_BUDGET} \
+    --beam-width ${BEAM_WIDTH} \
+    --num-rounds ${NUM_ROUNDS} \
+    --advantage-constant ${ADVANTAGE_CONSTANT} \
+    --temperature ${TEMPERATURE} \
+    --top-k ${TOP_K} \
+    --num-self-improvement-rounds ${NUM_SELF_IMPROVEMENT_ROUNDS} \
+    --normalize-advantage-value ${NORMALIZE_ADVANTAGE_VALUE} \
+    --min-nucleus-top-p ${MIN_NUCLEUS_TOP_P}
 ```
+
+Hyperparameters used across the offline optimization experiment:
+
+| Hyperparameter | parp1 | fa7 | 5ht1b | braf | jak2 |
+| --- | --- | --- | --- | --- | --- |
+| Beam width $K$ | 128 | 128 | 16 | 128 | 128 |
+| Number of rounds $N_\textrm{rounds}$ | 10 | 10 | 8 | 8 | 8 |
+| Step size $\sigma$ | 0.25 | 0.5 | 1.0 | 1.0 | 0.5 |
 
 > [!NOTE]
 > Reproduced results may differ from those reported, owing to hardware differences (e.g., GPU architecture, CUDA and driver versions) affecting both sampling and docking score computation.
