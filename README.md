@@ -81,7 +81,54 @@ Each folder in `experiments/` has a `run.py` entry point. Run `python experiment
 | Conditional sampling | `experiments/conditional_sampling` | TODO |
 | Antimicrobial peptides | `experiments/amp` | TODO |
 
-Pretrained checkpoints: TODO.
+Pretrained checkpoints: TODO. We use Hyformer [21] as the backbone for JSI, pretrained on ZINC250K [57].
+
+
+### Offline molecular optimzation
+
+Docking score optimization in the offline setting, evaluated by hit ratio (%, ↑). We report the mean and standard deviation (in parentheses) over 10 random seeds, each paired with a distinct offline dataset, and mark the best method in **bold**. The oracle budget is 3000 evaluations, of which 1500 are used to construct the offline dataset.
+
+| Method | parp1 | fa7 | 5ht1b | braf | jak2 |
+| --- | --- | --- | --- | --- | --- |
+| GraphGA | 29.631 (20.478) | 0.913 (0.942) | 73.875 (4.945) | 3.340 (4.056) | 28.912 (14.910) | 0.689 (0.057) |
+| REINVENT | 2.686 (0.612) | 0.813 (0.252) | 19.653 (0.937) | 0.693 (0.204) | 4.020 (0.616) |
+| SATURN | 6.319 (0.845) | 0.733 (0.270) | 32.287 (1.687) | 1.927 (0.353) | 7.667 (1.279) |
+| GeneticGFN | 8.893 (1.532) | 0.767 (0.252) | 56.910 (2.730) | 2.760 (0.907) | 10.693 (1.927) |
+| RaM | 38.373 (5.196) | 5.712 (5.382) | 62.932 (9.472) | 10.732 (4.771) | 33.189 (7.850) |
+| **JSI (ours)** | **45.628 (11.653)** | **5.831 (2.040)** | **76.940 (4.442)** | **21.637 (4.607)** | **42.001 (4.344)** |
+ 
+To reproduce the above results for a given target protein (`parp1`, `fa7`, `5ht1b`, `braf` or `jak2`) and seed (`0`–`9`), run:
+
+```bash
+SEED=0
+TARGET_PROTEIN=braf
+ORACLE_BUDGET=3000
+
+python experiments/offline_optimization/run.py \
+    --output-dir results/offline_optimization/${TARGET_PROTEIN}/seed_${SEED} \
+    --offline-dataset-config configs/datasets/zinc250k/docking/${TARGET_PROTEIN}/seed_${SEED}/train_dataset_config.json \
+    --pretrain-dataset-config configs/datasets/zinc250k/unsupervised/train_dataset_config.json \
+    --test-dataset-config configs/datasets/zinc250k/docking/${TARGET_PROTEIN}/seed_${SEED}/test_dataset_config.json \
+    --tokenizer-config configs/tokenizers/smiles/zinc250k \
+    --model-config configs/hyformer/docking.json \
+    --model-ckpt /path/to/pretrained/checkpoint \
+    --trainer-config configs/trainers/finetune.json \
+    --target ${TARGET_PROTEIN} \
+    --seed ${SEED} \
+    --oracle-budget ${ORACLE_BUDGET}
+```
+
+> [!NOTE]
+> Reproduced results may differ from those reported, owing to hardware differences (e.g., GPU architecture, CUDA and driver versions).
+
+**Ablation**
+
+| Method | parp1 | fa7 | 5ht1b | braf | jak2 | IntDiv1 (↑) |
+| --- | --- | --- | --- | --- | --- | --- |
+| JSI | 50.313 (13.437) | 7.500 (4.529) | 79.375 (5.696) | 27.187 (9.176) | 46.719 (6.524) | 76.253 (1.450) |
+| w/o joint modeling + generative fine-tuning | 21.630 (5.333) | 0.481 (0.110) | 77.774 (2.614) | 7.527 (1.464) | 16.423 (4.091) | 73.607 (2.829) |
+| w/o inference-time SI | 2.383 (0.605) | 0.365 (0.219) | 28.255 (0.733) | 0.833 (0.346) | 3.744 (0.669) | 87.343 (0.526) |
+| Hyformer + GraphGA | 29.631 (20.478) | 0.913 (0.942) | 73.875 (4.945) | 3.340 (4.056) | 28.912 (14.910) | 0.689 (0.057) |
 
 ## Citation
 
