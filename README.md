@@ -119,7 +119,7 @@ python experiments/offline_optimization/run.py \
 ```
 
 > [!NOTE]
-> Reproduced results may differ from those reported, owing to hardware differences (e.g., GPU architecture, CUDA and driver versions).
+> Reproduced results may differ from those reported, owing to hardware differences (e.g., GPU architecture, CUDA and driver versions) affecting both sampling and docking score computation.
 
 **Ablation**
 
