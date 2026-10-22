@@ -364,9 +364,10 @@ def main() -> None:
         ###
         # 3. Augment the offline dataset with new solutions
         ###
-        datasets["offline"].append(
-            sequences=_sampled_solutions, targets=_sampled_predicted_values
-        )
+        if len(_sampled_solutions) > 0:
+            datasets["offline"].append(
+                sequences=_sampled_solutions, targets=_sampled_predicted_values
+            )
         logger.info(f"Augmented offline dataset with {len(_sampled_solutions)} solutions")
 
     ###
