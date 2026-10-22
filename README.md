@@ -150,25 +150,16 @@ Hyperparameters used across the offline optimization experiment:
 > [!NOTE]
 > Reproduced results may differ from those reported, owing to hardware differences (e.g., GPU architecture, CUDA and driver versions) affecting both sampling and docking score computation.
 
-**Ablation**
-
-| Method | parp1 | fa7 | 5ht1b | braf | jak2 | IntDiv1 (↑) |
-| --- | --- | --- | --- | --- | --- | --- |
-| JSI | 50.313 (13.437) | 7.500 (4.529) | 79.375 (5.696) | 27.187 (9.176) | 46.719 (6.524) | 76.253 (1.450) |
-| w/o joint modeling + generative fine-tuning | 21.630 (5.333) | 0.481 (0.110) | 77.774 (2.614) | 7.527 (1.464) | 16.423 (4.091) | 73.607 (2.829) |
-| w/o inference-time SI | 2.383 (0.605) | 0.365 (0.219) | 28.255 (0.733) | 0.833 (0.346) | 3.744 (0.669) | 87.343 (0.526) |
-| Hyformer + GraphGA | 29.631 (20.478) | 0.913 (0.942) | 73.875 (4.945) | 3.340 (4.056) | 28.912 (14.910) | 0.689 (0.057) |
 
 ## Citation
 
 ```bibtex
-@article{korkmaz2026jsi,
-  title         = {Sample Efficient Generative Molecular Optimization with Joint Self-Improvement},
-  author        = {Korkmaz, Serra and Izdebski, Adam and TODO},
-  journal       = {arXiv preprint arXiv:2602.10984},
-  year          = {2026},
-  eprint        = {2602.10984},
-  archivePrefix = {arXiv}
+@inproceedings{korkmaz2026jsi,
+  title     = {Sample Efficient Generative Molecular Optimization with Joint Self-Improvement},
+  author    = {Korkmaz, Serra and Izdebski, Adam and Pirnay, Jonathan and M{\o}ller-Larsen, Rasmus and Kmicikiewicz, Michal and Gawade, Pankhil and Pavlov, Maksim and Grimm, Dominik G. and Szczurek, Ewa},
+  booktitle = {The Fortieth Annual Conference on Neural Information Processing Systems},
+  year      = {2026},
+  url       = {https://openreview.net/forum?id=y7uiomPrHK}
 }
 ```
 
