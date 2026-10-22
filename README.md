@@ -18,19 +18,19 @@ Experiments across docking score optimization, in both online and offline settin
 
 ## Installation
 
-Install the project environment using [mamba](https://mamba.readthedocs.io/en/latest/installation.html) from the repository root:
+Install the project environment using [mamba](https://mamba.readthedocs.io/en/latest/installation.html):
 
 ```bash
 # install core requirements only
-./scripts/setup_env.sh
+setup_env.sh
 ```
 ```bash
 # custom environment location
-./scripts/setup_env.sh --prefix /custom/path/to/env
+setup_env.sh --prefix /custom/path/to/env
 ```
 ```bash
 # extra dependencies, e.g. notebooks and GPU docking
-./scripts/setup_env.sh --extra notebook --extra docking-gpu
+setup_env.sh --extra notebook --extra docking-gpu
 ```
 
 
