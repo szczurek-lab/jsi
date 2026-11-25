@@ -84,7 +84,73 @@ Each folder in `experiments/` has a `run.py` entry point. Run `python experiment
 Pretrained checkpoints: TODO. We use Hyformer [21] as the backbone for JSI, pretrained on ZINC250K [57].
 
 
-### Offline molecular optimzation
+### Online molecular optimization
+
+To reproduce the results for a given target protein for the online molecular optimization (`parp1`, `fa7`, `5ht1b`, `braf` or `jak2`) and seed (`0`–`9`), run:
+
+```bash
+SEED=0
+TARGET_PROTEIN=braf
+ORACLE_BUDGET=3000
+REWARD_WEIGHTS=1,1,1  
+
+# Best hyperparameters (see table below)
+BEAM_WIDTH=16
+ADVANTAGE_CONSTANT=1.75
+NUM_ROUNDS=12
+HIT_THRESHOLD=15
+
+# Fixed parameters TODO: hide and make default in the final script
+TEMPERATURE=0.9
+TOP_K=0
+MAX_LENGTH=128
+NORMALIZE_ADVANTAGE_VALUE=True
+MIN_NUCLEUS_TOP_P=1.0
+FINETUNE_AUGMENTATIONS=5
+NUM_WORKERS=1
+
+export QUICKVINA2_GPU_BINARY=/full/path/to/QuickVina2-GPU-2-1
+
+python experiments/online_optimization/run.py \
+    --output-dir results/online_optimization/${TARGET_PROTEIN}/seed_${SEED} \
+    --tokenizer-config configs/tokenizers/smiles/zinc250k \
+    --model-config configs/hyformer/docking.json \
+    --model-ckpt /path/to/pretrained/checkpoint \
+    --trainer-config configs/trainers/online_optimization/finetune.json \
+    --train-dataset-path /path/to/zinc250k/train.npz \
+    --target ${TARGET_PROTEIN} \
+    --seed ${SEED} \
+    --oracle-budget ${ORACLE_BUDGET} \
+    --reward-weights ${REWARD_WEIGHTS} \
+    --beam-width ${BEAM_WIDTH} \
+    --num-rounds ${NUM_ROUNDS} \
+    --advantage-constant ${ADVANTAGE_CONSTANT} \
+    --hit-threshold ${HIT_THRESHOLD} \
+    --temperature ${TEMPERATURE} \
+    --top-k ${TOP_K} \
+    --max-length ${MAX_LENGTH} \
+    --normalize-advantage-value ${NORMALIZE_ADVANTAGE_VALUE} \
+    --min-nucleus-top-p ${MIN_NUCLEUS_TOP_P} \
+    --finetune-augmentations ${FINETUNE_AUGMENTATIONS} \
+    --num-workers ${NUM_WORKERS}
+```
+
+Hyperparameters used across the online optimization experiment:
+
+| Hyperparameter | parp1 | fa7 | 5ht1b | braf | jak2 |
+| --- | --- | --- | --- | --- | --- |
+| Beam width $K$ | 16 | 16 | 32 | 16 | 16 |
+| Number of rounds $N_\textrm{rounds}$ | 10 | 14 | 10 | 12 | 10 |
+| Step size $\sigma$ | 1.5 | 1.5 | 0.75 | 1.75 | 1.5 |
+| Hit threshold (new hits before fine-tuning) | 10 | 4 | 10 | 15 | 15 |
+
+The run writes its results to `--output-dir`: `solutions.json` lists the evaluated molecules with their docking score, SA, QED and Tanimoto similarity to the training set, and `generation_validity_stats.json` holds the invalid rate and the number of hits and novel hits. 
+
+> [!NOTE]
+> Reproduced results may differ from those reported, owing to hardware differences (e.g., GPU architecture, CUDA and driver versions) affecting both sampling and docking score computation. 
+
+
+### Offline molecular optimization
 
 Docking score optimization in the offline setting, evaluated by hit ratio (%, ↑). We report the mean and standard deviation (in parentheses) over 10 random seeds, each paired with a distinct offline dataset, and mark the best method in **bold**. The oracle budget is 3000 evaluations, of which 1500 are used to construct the offline dataset.
 
