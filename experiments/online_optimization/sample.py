@@ -56,12 +56,6 @@ def sample_new_solutions(
     """
     prefix_input_ids = torch.tensor([tokenizer.task_token_ids["lm"], tokenizer.bos_token_id]).unsqueeze(0).to(device)
 
-    logger.info(f"Running Gumbeldore once: beam_width={beam_width}, num_rounds={num_rounds}")
-    logger.info(
-        f"Expected samples: up to {beam_width * num_rounds} (beam_width * num_rounds), "
-        "but may be less due to duplicates/invalid"
-    )
-
     # Run Gumbeldore ONCE (not in a loop)
     samples = model.generate(
         prefix_input_ids=prefix_input_ids,
@@ -83,7 +77,6 @@ def sample_new_solutions(
     # The model.generate() returns sequences from all rounds
     logger.debug(f"Generated {len(samples)} total samples from Gumbeldore run")
     smiles = tokenizer.batch_decode(samples, skip_special_tokens=True)
-    logger.debug(f"Decoded {len(smiles)} SMILES strings")
 
     # Filter to valid molecules fully encodable by the tokenizer (no OOV regex tokens)
     chem_ok = [
@@ -98,10 +91,4 @@ def sample_new_solutions(
             f"tokenizer OOV tokens (e.g. rare [X] atoms)"
         )
 
-    logger.info(f"Found {len(valid_smiles)} valid molecules (out of {len(smiles)} decoded)")
-
-    sampled_solutions = list(dict.fromkeys(valid_smiles))
-
-    logger.info(f"Collected {len(sampled_solutions)} unique valid molecules from this Gumbeldore run")
-
-    return sampled_solutions
+    return list(dict.fromkeys(valid_smiles))

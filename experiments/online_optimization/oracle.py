@@ -1,17 +1,19 @@
 """Oracle definition for z-score guided online optimization.
 
 This module owns how a molecule is scored: the raw oracle call (docking, SA, QED),
-the running z-score statistics used to normalize those objectives, and the callable
-handed to the sampler as its leaf-evaluation function.
+the running z-score statistics used to normalize those objectives, the reward weights
+that combine them, and the callable handed to the sampler as its leaf-evaluation function.
 """
 
 from __future__ import annotations
 
+import json
 import os
 from typing import TYPE_CHECKING, TypedDict
 
 import numpy as np
 import torch
+from loguru import logger
 from rdkit import Chem
 
 from experiments.online_optimization.helpers import max_tanimoto_similarity_to_training
@@ -25,6 +27,9 @@ from jsi.utils.chemistry import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from pathlib import Path
+
+    from experiments.online_optimization.helpers import OptimizationState
 
 
 class ZScoreStats(TypedDict):
@@ -168,6 +173,55 @@ def compute_zscore_stats_for_smiles(
         "qed_std": float(np.std(qed_arr) + eps),
         "n": int(len(docking_arr)),
     }
+
+
+def update_zscore_stats(state: OptimizationState, budget: int, eps: float, output_dir: Path) -> None:
+    """Recompute the z-score statistics behind the reward and save them next to the results."""
+    # Recompute z-score stats ONLY over the budgeted (kept) molecules so far.
+    budgeted_smiles = [smi for smi in state.cumulative_molecules[: int(budget)] if smi in state.oracle_cache]
+    state.stats_holder["stats"] = compute_zscore_stats_for_smiles(
+        smiles_list=budgeted_smiles,
+        oracle_cache=state.oracle_cache,
+        eps=float(eps),
+    )
+
+    # Persist current z-score stats (if any) for reproducibility/debugging.
+    if state.stats_holder["stats"] is not None:
+        s = state.stats_holder["stats"]
+        logger.debug(
+            "Z-score stats: "
+            f"n={s['n']} docking(mean={s['docking_mean']:.3f}, std={s['docking_std']:.3f}) "
+            f"sa(mean={s['sa_mean']:.3f}, std={s['sa_std']:.3f}) "
+            f"qed(mean={s['qed_mean']:.3f}, std={s['qed_std']:.3f})"
+        )
+        stats_path = output_dir / "zscore_stats.json"
+        with open(stats_path, "w") as f:
+            json.dump(s, f, indent=2)
+
+
+def parse_reward_weights(raw: str) -> tuple[float, ...]:
+    """Parse the ``docking,sa,qed`` weights. They are normalized by their sum where they are used."""
+    weights = tuple(float(x) for x in str(raw).split(","))
+    if len(weights) != 3:
+        raise ValueError(f"--reward-weights must have exactly 3 comma-separated values, got: {raw!r}")
+    return weights
+
+
+def save_reward_weights(output_dir: Path, weights: tuple[float, ...], normalized: tuple[float, ...]) -> None:
+    """Write the raw and the normalized reward weights next to the results."""
+    with open(output_dir / "reward_weights.json", "w") as f:
+        json.dump(
+            {
+                "docking_weight": weights[0],
+                "sa_weight": weights[1],
+                "qed_weight": weights[2],
+                "docking_weight_normalized": normalized[0],
+                "sa_weight_normalized": normalized[1],
+                "qed_weight_normalized": normalized[2],
+            },
+            f,
+            indent=2,
+        )
 
 
 def combined_score_zscore(

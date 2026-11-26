@@ -1,18 +1,17 @@
-"""Oracle-guided online optimization script for Joint Self-Improvement."""
+"""Online molecular optimization with Joint Self-Improvement (JSI)."""
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
 from loguru import logger
 
-# Pre-import sympy to avoid BrokenPipeError during optimizer creation
 try:
     import sympy  # noqa: F401
 except (BrokenPipeError, ImportError):
@@ -22,35 +21,48 @@ except (BrokenPipeError, ImportError):
 if (project_root := Path(__file__).parent.parent.parent) not in [Path(p) for p in sys.path]:
     sys.path.insert(0, str(project_root))
 
-from rdkit import Chem  # noqa: E402
-
-from experiments.helpers import (  # noqa: E402
+from experiments.helpers import (
     create_dataloader,
     load_model,
     load_tokenizer,
     load_trainer,
 )
-from experiments.online_optimization.helpers import (  # noqa: E402
+from experiments.online_optimization.helpers import (
+    NOVELTY_MAX_SIMILARITY,
+    QED_HIT_MIN,
+    SA_HIT_MAX,
+    OptimizationState,
     get_optimization_threshold,
     load_training_dataset_fingerprints,
     randomize_smiles_batch,
-    save_solutions,
+    register_samples,
+    save_outputs,
+    save_peak_memory_stats,
+    start_memory_tracking,
+    trim_to_budget,
 )
-from experiments.online_optimization.oracle import (  # noqa: E402
-    ZScoreStats,
-    compute_zscore_stats_for_smiles,
+from experiments.online_optimization.logging_utils import configure_logging
+from experiments.online_optimization.oracle import (
     create_docking_oracle_zscore,
+    parse_reward_weights,
+    save_reward_weights,
+    update_zscore_stats,
 )
-from experiments.online_optimization.sample import (  # noqa: E402
+from experiments.online_optimization.sample import (
     sample_new_solutions,
     smiles_encodable_for_training,
 )
-from jsi.utils import SequenceDataLoader, SequenceDataset, set_seed  # noqa: E402
+from jsi.utils import SequenceDataLoader, SequenceDataset, set_seed
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from jsi.tokenizers.smiles import SMILESTokenizer
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Oracle-guided online optimization script (z-score oracle).",
+        description="Online molecular optimization with Joint Self-Improvement (JSI).",
     )
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--tokenizer-config", type=Path, required=True)
@@ -60,12 +72,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--target", type=str, required=True)
-    parser.add_argument("--num-workers", type=int, default=4)
+    parser.add_argument("--num-workers", type=int, default=1)
     parser.add_argument("--num-rounds", type=int, default=10)
     parser.add_argument("--max-length", type=int, default=128)
     parser.add_argument("--oracle-budget", type=int, default=3000)
-    parser.add_argument("--temperature", type=float, default=1.0)
-    parser.add_argument("--top-k", type=int, default=25)
+    parser.add_argument("--temperature", type=float, default=0.9)
+    parser.add_argument("--top-k", type=int, default=0)
     parser.add_argument("--beam-width", type=int, default=16)
     parser.add_argument("--advantage-constant", type=float, default=1.0)
     parser.add_argument("--normalize-advantage-value", type=bool, default=True)
@@ -105,18 +117,14 @@ def train_on_hit_molecules(
     hit_molecules: list[str],
     tokenizer,
     args,
+    training_round: int,
 ) -> None:
     n_hits_in = len(hit_molecules)
     hit_molecules = [s for s in hit_molecules if smiles_encodable_for_training(tokenizer, s)]
-    if n_hits_in > len(hit_molecules):
-        logger.info(
-            f"Dropped {n_hits_in - len(hit_molecules)} hits with tokenizer OOV tokens (not in vocab; e.g. [SH])"
-        )
+    n_skipped = n_hits_in - len(hit_molecules)
     if len(hit_molecules) == 0:
-        logger.info("No hit molecules to train on")
+        logger.info("No hits with tokens in the vocabulary to fine-tune on; skipping this round")
         return
-
-    logger.info(f"Training on {len(hit_molecules)} hit molecules")
 
     augmented_molecules = list(hit_molecules)
     if args.finetune_augmentations > 0:
@@ -141,11 +149,12 @@ def train_on_hit_molecules(
     all_molecules_for_training = [
         s for s in dict.fromkeys(augmented_molecules) if smiles_encodable_for_training(tokenizer, s)
     ]
-    n_original = len(hit_molecules)
-    n_augmented = len(all_molecules_for_training) - n_original
+    skipped_note = (
+        f"; {n_skipped} {'hit' if n_skipped == 1 else 'hits'} skipped, tokens not in vocabulary" if n_skipped else ""
+    )
     logger.info(
-        f"After augmentation: {len(all_molecules_for_training)} molecules "
-        f"({n_original} original + {n_augmented} augmented)"
+        f"Fine-tuning round {training_round} on {len(hit_molecules)} hits "
+        f"({len(all_molecules_for_training)} molecules after augmentation{skipped_note})"
     )
 
     train_dataset = SequenceDataset(sequences=all_molecules_for_training, targets=None)
@@ -174,120 +183,84 @@ def train_on_hit_molecules(
         return
 
     trainer.train(train_loaders=train_loaders, val_loaders=None)
-    logger.info("Training completed!")
 
 
-def main() -> None:
-    parser = build_parser()
-    args = parser.parse_args()
+def log_run_header(
+    args: argparse.Namespace, seed: int, docking_threshold: float, normalized_weights: tuple[float, ...]
+) -> None:
+    """Log the run configuration and the hit definition once, at the start."""
+    w_dock, w_sa, w_qed = normalized_weights
+    logger.info(
+        f"Starting online optimization: target={args.target}, seed={seed}, budget={args.oracle_budget}, "
+        f"reward weights (docking, sa, qed) = ({w_dock:.3f}, {w_sa:.3f}, {w_qed:.3f})"
+    )
+    logger.info(
+        f"Setup: beam_width={args.beam_width}, num_rounds={args.num_rounds}, "
+        f"advantage_constant={args.advantage_constant:g}, fine-tune after {args.hit_threshold} new hits | "
+        f"hit = docking < {docking_threshold:g}, QED > {QED_HIT_MIN:g}, SA < {SA_HIT_MAX:g}; "
+        f"novel = max Tanimoto <= {NOVELTY_MAX_SIMILARITY:g}"
+    )
 
-    seed = int(args.seed)
-    set_seed(seed, deterministic=True)
-    os.environ.setdefault("PYTHONHASHSEED", str(seed))
-    os.environ["HYFORMER_GLOBAL_SEED"] = str(seed)
-    rng = np.random.default_rng(seed)
-    args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    measure_memory = "cuda" in args.device.lower() and torch.cuda.is_available()
-    if measure_memory:
-        torch.cuda.empty_cache()
-        torch.cuda.reset_peak_memory_stats()
-        torch.cuda.synchronize()
+def fine_tune(
+    args: argparse.Namespace,
+    tokenizer: SMILESTokenizer,
+    state: OptimizationState,
+    training_round: int,
+    seed: int,
+) -> tuple[torch.nn.Module, np.random.Generator]:
+    """Reload the pretrained model, fine-tune it on all hits so far and reset the random generators.
 
-    threshold = get_optimization_threshold(args.target)
-    oracle_queries_count = 0
-
-    train_fingerprints = load_training_dataset_fingerprints(args.train_dataset_path)
-
-    logger.info("Loading tokenizer...")
-    tokenizer = load_tokenizer(args.tokenizer_config, config_dump_dir=args.output_dir)
-    logger.info("Loading model...")
+    Returns the fine-tuned model and a fresh random generator.
+    """
     model = load_model(
         args.model_config,
         args.model_ckpt,
         args.device,
         config_dump_dir=args.output_dir,
     )
-    logger.info("Model loaded successfully")
-
-    oracle_cache: dict[str, tuple[float, float, float, float]] = {}
-    stats_holder: dict[str, ZScoreStats | None] = {"stats": None}
-    cumulative_molecules: list[str] = []
-    cumulative_molecules_set: set[str] = set()
-    hit_molecules: list[str] = []
-    # Hits that are also dissimilar to the training set (max_sim <= 0.4).
-    # Reported only — training uses all hits, not just these.
-    novel_hit_molecules: list[str] = []
-    validity_counts: dict[str, int] = {"n_decoded": 0, "n_invalid": 0}
-
-    reward_weights_parsed = tuple(float(x) for x in str(args.reward_weights).split(","))
-    if len(reward_weights_parsed) != 3:
-        raise ValueError(f"--reward-weights must have exactly 3 comma-separated values, got: {args.reward_weights!r}")
-    reward_weights_normalized = tuple(w / sum(reward_weights_parsed) for w in reward_weights_parsed)
-    logger.info(
-        f"Reward weights (docking, sa, qed) = {reward_weights_parsed} (normalized: {reward_weights_normalized})"
+    train_on_hit_molecules(
+        model=model,
+        hit_molecules=state.hit_molecules,
+        tokenizer=tokenizer,
+        args=args,
+        training_round=training_round,
     )
-    with open(args.output_dir / "reward_weights.json", "w") as f:
-        json.dump(
-            {
-                "docking_weight": reward_weights_parsed[0],
-                "sa_weight": reward_weights_parsed[1],
-                "qed_weight": reward_weights_parsed[2],
-                "docking_weight_normalized": reward_weights_normalized[0],
-                "sa_weight_normalized": reward_weights_normalized[1],
-                "qed_weight_normalized": reward_weights_normalized[2],
-            },
-            f,
-            indent=2,
-        )
 
-    docking_oracle = create_docking_oracle_zscore(
-        args.target,
-        args.device,
-        tokenizer,
-        oracle_cache,
-        train_fingerprints,
-        stats_holder,
-        zscore_eps=float(args.zscore_eps),
-        seed=seed,
-        validity_counts=validity_counts,
-        reward_weights=reward_weights_parsed,
-    )
-    logger.info("Starting oracle-guided optimization loop (z-score oracle)...")
-    hits_at_last_training = 0
+    set_seed(seed, deterministic=True)
+    os.environ.setdefault("PYTHONHASHSEED", str(seed))
+    os.environ["HYFORMER_GLOBAL_SEED"] = str(seed)
+    rng = np.random.default_rng(seed)
 
+    state.hits_at_last_training = len(state.hit_molecules)
+    return model, rng
+
+
+def run_optimization_loop(
+    args: argparse.Namespace,
+    model: torch.nn.Module,
+    tokenizer: SMILESTokenizer,
+    oracle: Callable[[torch.Tensor], float],
+    state: OptimizationState,
+    rng: np.random.Generator,
+    seed: int,
+    docking_threshold: float,
+) -> None:
+    """Sample with Gumbeldore, score new molecules and fine-tune on new hits until the oracle budget is used up."""
     iteration = 0
     training_round = 0
 
-    while oracle_queries_count < args.oracle_budget:
+    while state.oracle_queries_count < args.oracle_budget:
         iteration += 1
-        logger.info(f"\n=== Iteration {iteration} ===")
-        logger.info(f"Oracle queries: {oracle_queries_count} / {args.oracle_budget}")
-        logger.info(f"Hit molecules: {len(hit_molecules)}, Novel hit molecules: {len(novel_hit_molecules)}")
-        logger.info(f"Hits since last training: {len(hit_molecules) - hits_at_last_training} / {args.hit_threshold}")
-        if stats_holder["stats"] is not None:
-            s = stats_holder["stats"]
-            assert s is not None
-            logger.info(
-                "Z-score stats: "
-                f"n={s['n']} docking(mean={s['docking_mean']:.3f}, std={s['docking_std']:.3f}) "
-                f"sa(mean={s['sa_mean']:.3f}, std={s['sa_std']:.3f}) "
-                f"qed(mean={s['qed_mean']:.3f}, std={s['qed_std']:.3f})"
-            )
-
-        remaining_budget = int(args.oracle_budget) - int(oracle_queries_count)
-        if remaining_budget <= 0:
-            break
 
         model.eval()
-        cache_before_sampling = set(oracle_cache.keys())
-        logger.info(f"Starting Gumbeldore sampling (beam_width={args.beam_width}, num_rounds={args.num_rounds})...")
+        cache_before_sampling = set(state.oracle_cache.keys())
 
         sampled_solutions = sample_new_solutions(
             tokenizer=tokenizer,
             model=model,
             advantage_fn=lambda x: x,
-            oracle=docking_oracle,
+            oracle=oracle,
             device=args.device,
             num_samples=0,
             max_sequence_length=args.max_length,
@@ -301,139 +274,92 @@ def main() -> None:
             rng=rng,
         )
 
-        new_molecules_added = 0
-        for smi in sampled_solutions:
-            mol = Chem.MolFromSmiles(smi)
-            canonical = Chem.MolToSmiles(mol) if mol is not None else None
-            if canonical is None:
-                continue
-            if canonical not in oracle_cache:
-                continue
-            if canonical not in cumulative_molecules_set:
-                cumulative_molecules_set.add(canonical)
-                cumulative_molecules.append(canonical)
+        register_samples(sampled_solutions, state, docking_threshold, cache_before_sampling)
 
-                docking, sa, qed, max_sim = oracle_cache[canonical]
-                is_hit = docking < threshold and qed > 0.5 and sa < 5.0
-                if is_hit and canonical not in hit_molecules:
-                    hit_molecules.append(canonical)
-                    if max_sim <= 0.4 and canonical not in novel_hit_molecules:
-                        novel_hit_molecules.append(canonical)
-
-                if canonical not in cache_before_sampling:
-                    oracle_queries_count += 1
-                new_molecules_added += 1
-
-        logger.info(f"Added {new_molecules_added} new molecules (cumulative: {len(cumulative_molecules)})")
-        logger.info(f"Hit molecules: {len(hit_molecules)}, Novel hit molecules: {len(novel_hit_molecules)}")
-
-        # Recompute z-score stats ONLY over the budgeted (kept) molecules so far.
-        budgeted_smiles = [smi for smi in cumulative_molecules[: int(args.oracle_budget)] if smi in oracle_cache]
-        stats_holder["stats"] = compute_zscore_stats_for_smiles(
-            smiles_list=budgeted_smiles,
-            oracle_cache=oracle_cache,
-            eps=float(args.zscore_eps),
+        logger.info(
+            f"Iteration {iteration} | sampled {len(sampled_solutions)} unique valid | "
+            f"oracle queries {state.oracle_queries_count}/{args.oracle_budget} | "
+            f"hits {len(state.hit_molecules)} (novel {len(state.novel_hit_molecules)}) | "
+            f"new hits since fine-tuning {len(state.hit_molecules) - state.hits_at_last_training}/{args.hit_threshold}"
         )
 
-        # Persist current z-score stats (if any) for reproducibility/debugging.
-        if stats_holder["stats"] is not None:
-            stats_path = args.output_dir / "zscore_stats.json"
-            with open(stats_path, "w") as f:
-                json.dump(stats_holder["stats"], f, indent=2)
+        update_zscore_stats(state, args.oracle_budget, args.zscore_eps, args.output_dir)
 
         # Train on hit molecules when we have N more hits since last training
-        new_hits = len(hit_molecules) - hits_at_last_training
+        new_hits = len(state.hit_molecules) - state.hits_at_last_training
         if new_hits >= args.hit_threshold:
             training_round += 1
-            logger.info(f"Found {new_hits} new hit molecules since last training. Training round {training_round}...")
+            model, rng = fine_tune(args, tokenizer, state, training_round, seed)
 
-            model = load_model(
-                args.model_config,
-                args.model_ckpt,
-                args.device,
-                config_dump_dir=args.output_dir,
-            )
-            train_on_hit_molecules(
-                model=model,
-                hit_molecules=hit_molecules,
-                tokenizer=tokenizer,
-                args=args,
-            )
 
-            set_seed(seed, deterministic=True)
-            os.environ.setdefault("PYTHONHASHSEED", str(seed))
-            os.environ["HYFORMER_GLOBAL_SEED"] = str(seed)
-            rng = np.random.default_rng(seed)
+def log_final_counts(state: OptimizationState) -> None:
+    """Log the number of molecules, hits and novel hits that make up the result."""
+    n_molecules = len(state.cumulative_molecules)
+    hit_ratio = 100 * len(state.hit_molecules) / n_molecules if n_molecules else 0.0
+    logger.info(
+        f"Finished: {n_molecules} molecules, {len(state.hit_molecules)} hits ({hit_ratio:.1f}%), "
+        f"{len(state.novel_hit_molecules)} novel hits"
+    )
 
-            hits_at_last_training = len(hit_molecules)
 
-    # Trim cumulative molecules to exactly match oracle budget if exceeded
-    if len(cumulative_molecules) > args.oracle_budget:
-        logger.info(
-            f"Trimming cumulative molecules from {len(cumulative_molecules)} "
-            f"to {args.oracle_budget} to match oracle budget"
-        )
-        cumulative_molecules = cumulative_molecules[: args.oracle_budget]
-        cumulative_molecules_set = set(cumulative_molecules)
-        hit_molecules = [smi for smi in hit_molecules if smi in cumulative_molecules_set]
-        novel_hit_molecules = [smi for smi in novel_hit_molecules if smi in cumulative_molecules_set]
-        logger.info(
-            f"After trimming: {len(hit_molecules)} hit molecules, {len(novel_hit_molecules)} novel hit molecules"
-        )
-
-    logger.info("\n=== Final Results ===")
-    logger.info(f"Total molecules: {len(cumulative_molecules)}")
-    logger.info(f"Hit molecules: {len(hit_molecules)}")
-    logger.info(f"Novel hit molecules: {len(novel_hit_molecules)}")
-    logger.info(f"Total oracle queries: {oracle_queries_count}")
-
-    n_decoded = validity_counts["n_decoded"]
-    n_invalid = validity_counts["n_invalid"]
-    invalid_rate = n_invalid / n_decoded if n_decoded else float("nan")
-    logger.info(f"Decoded candidates: {n_decoded}, invalid: {n_invalid} (invalid_rate={invalid_rate:.4f})")
-    with open(args.output_dir / "generation_validity_stats.json", "w") as f:
-        json.dump(
-            {
-                "n_decoded": n_decoded,
-                "n_invalid": n_invalid,
-                "invalid_rate": invalid_rate,
-                "n_hits": len(hit_molecules),
-                "n_novel_hits": len(novel_hit_molecules),
-            },
-            f,
-            indent=2,
-        )
-
-    solutions = cumulative_molecules
-    objective_values = [
-        [
-            oracle_cache.get(smi, (0.0, 10.0, 0.0, 0.0))[0],  # docking
-            oracle_cache.get(smi, (0.0, 10.0, 0.0, 0.0))[1],  # sa
-            oracle_cache.get(smi, (0.0, 10.0, 0.0, 0.0))[2],  # qed
-            oracle_cache.get(smi, (0.0, 10.0, 0.0, 0.0))[3],  # tanimoto similarity
-        ]
-        for smi in solutions
-    ]
-    save_solutions(solutions, objective_values, out_dir=args.output_dir)
-
+def log_summary(args: argparse.Namespace, invalid_rate: float, measure_memory: bool) -> None:
+    """Log the closing summary line. On CUDA it includes the peak GPU memory, which is also saved to a file."""
+    summary = f"Invalid molecules: {100 * invalid_rate:.1f}%"
     if measure_memory:
-        torch.cuda.synchronize()
-        peak_allocated_gb = torch.cuda.max_memory_allocated() / 1e9
-        peak_reserved_gb = torch.cuda.max_memory_reserved() / 1e9
-        logger.info(
-            f"Peak GPU memory: allocated={peak_allocated_gb:.2f} GB, reserved={peak_reserved_gb:.2f} GB "
-            f"(device={torch.cuda.get_device_name(0)})"
-        )
-        with open(args.output_dir / "peak_memory_stats.json", "w") as f:
-            json.dump(
-                {
-                    "peak_allocated_gb": peak_allocated_gb,
-                    "peak_reserved_gb": peak_reserved_gb,
-                    "gpu_name": torch.cuda.get_device_name(0),
-                },
-                f,
-                indent=2,
-            )
+        peak_allocated_gb, gpu_name = save_peak_memory_stats(args.output_dir)
+        summary += f" | peak GPU memory {peak_allocated_gb:.2f} GB ({gpu_name})"
+    logger.info(summary)
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    configure_logging()
+
+    seed = int(args.seed)
+    set_seed(seed, deterministic=True)
+    os.environ.setdefault("PYTHONHASHSEED", str(seed))
+    os.environ["HYFORMER_GLOBAL_SEED"] = str(seed)
+    rng = np.random.default_rng(seed)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+
+    measure_memory = start_memory_tracking(args.device)
+
+    docking_threshold = get_optimization_threshold(args.target)
+
+    reward_weights = parse_reward_weights(args.reward_weights)
+    normalized_weights = tuple(w / sum(reward_weights) for w in reward_weights)
+    save_reward_weights(args.output_dir, reward_weights, normalized_weights)
+    log_run_header(args, seed, docking_threshold, normalized_weights)
+
+    train_fingerprints = load_training_dataset_fingerprints(args.train_dataset_path)
+    tokenizer = load_tokenizer(args.tokenizer_config, config_dump_dir=args.output_dir)
+    model = load_model(
+        args.model_config,
+        args.model_ckpt,
+        args.device,
+        config_dump_dir=args.output_dir,
+    )
+
+    state = OptimizationState()
+    docking_oracle = create_docking_oracle_zscore(
+        args.target,
+        args.device,
+        tokenizer,
+        state.oracle_cache,
+        train_fingerprints,
+        state.stats_holder,
+        zscore_eps=float(args.zscore_eps),
+        seed=seed,
+        validity_counts=state.validity_counts,
+        reward_weights=reward_weights,
+    )
+
+    run_optimization_loop(args, model, tokenizer, docking_oracle, state, rng, seed, docking_threshold)
+
+    trim_to_budget(state, args.oracle_budget)
+    log_final_counts(state)
+    invalid_rate = save_outputs(state, args.output_dir)
+    log_summary(args, invalid_rate, measure_memory)
 
 
 if __name__ == "__main__":

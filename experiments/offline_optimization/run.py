@@ -135,8 +135,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--num-self-improvement-rounds",
         type=int,
-        default=10,
-        help="Number of self-improvement rounds (default: 10).",
+        default=1,
+        help="Number of self-improvement rounds (default: 1).",
     )
     parser.add_argument(
         "--num-rounds",
@@ -171,14 +171,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--temperature",
         type=float,
-        default=1.0,
-        help="Temperature for sampling new solutions (default: 1.0).",
+        default=0.9,
+        help="Temperature for sampling new solutions (default: 0.9).",
     )
     parser.add_argument(
         "--top-k",
         type=int,
-        default=25,
-        help="Top-k for sampling new solutions (default: 25).",
+        default=0,
+        help="Top-k for sampling new solutions (default: 0).",
     )
     parser.add_argument(
         "--beam-width",
