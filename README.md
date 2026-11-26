@@ -1,7 +1,7 @@
 # Sample Efficient Generative Molecular Optimization with Joint Self-Improvement
 
 [![arXiv](https://img.shields.io/badge/arXiv-2602.10984-b31b1b.svg)](https://arxiv.org/abs/2602.10984)
-[![NeurIPS 2026](https://img.shields.io/badge/NeurIPS-2026-4b44ce.svg)](https://neurips.cc/) <!-- TODO: link to the NeurIPS page -->
+[![NeurIPS 2026](https://img.shields.io/badge/NeurIPS-2026-4b44ce.svg)](https://openreview.net/pdf?id=y7uiomPrHK)
 [![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://github.com/pre-commit/pre-commit)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
@@ -14,7 +14,9 @@ To address these challenges, we introduce **Joint Self-Improvement (JSI)**, a fr
 
 Experiments across docking score optimization, in both online and offline settings, as well as antimicrobial peptide optimization, demonstrate that JSI outperforms state-of-the-art methods under limited evaluation budgets.
 
-<!-- TODO: add the main figure from the paper, e.g. <img src="assets/overview.png" alt="JSI overview" width="700"> -->
+<p align="center">
+  <img src="assets/jsi_overview.png" alt="Joint Self-Improvement (JSI)" width="900">
+</p>
 
 ## Installation
 
@@ -71,25 +73,18 @@ Install additional dependencies with `--extra NAME` in the script, or `pip insta
 
 Each folder in `experiments/` has a `run.py` entry point. Run `python experiments/<folder>/run.py --help` for its arguments.
 
-| Paper result | Folder | Command |
-| --- | --- | --- |
-| Pretraining | `experiments/train` | TODO |
-| Offline optimization | `experiments/offline_optimization` | TODO |
-| Offline optimization, without joint model | `experiments/offline_optimization_no_joint` | TODO |
-| Offline optimization, rejection sampling | `experiments/offline_optimization_rejection` | TODO |
-| Online optimization | `experiments/online_optimization` | TODO |
-| Conditional sampling | `experiments/conditional_sampling` | TODO |
-| Antimicrobial peptides | `experiments/amp` | TODO |
+Pretrained checkpoints: TODO. We use [Hyformer](https://openreview.net/forum?id=jnzCOLyGOA) [1]  as the backbone for JSI, pretrained on ZINC250K. Data is available in TODO
 
-Pretrained checkpoints: TODO. We use Hyformer [21] as the backbone for JSI, pretrained on ZINC250K [57].
+
+Path to  QUICKVINA2_GPU_BINARY=/full/path/to/QuickVina2-GPU-2-1 should be fixed for all run.py files.
 
 
 ### Online molecular optimization
 
-To reproduce the results for a given target protein for the online molecular optimization (`parp1`, `fa7`, `5ht1b`, `braf` or `jak2`) and seed (`0`–`9`), run:
+To reproduce the results in Table 1 of the paper for a given target protein for the online molecular optimization (`parp1`, `fa7`, `5ht1b`, `braf` or `jak2`) and seed (`1337-1346`), run:
 
 ```bash
-SEED=0
+SEED=1337
 TARGET_PROTEIN=braf
 ORACLE_BUDGET=3000
 REWARD_WEIGHTS=1,1,1  
@@ -100,16 +95,6 @@ ADVANTAGE_CONSTANT=1.75
 NUM_ROUNDS=12
 HIT_THRESHOLD=15
 
-# Fixed parameters TODO: hide and make default in the final script
-TEMPERATURE=0.9
-TOP_K=0
-MAX_LENGTH=128
-NORMALIZE_ADVANTAGE_VALUE=True
-MIN_NUCLEUS_TOP_P=1.0
-FINETUNE_AUGMENTATIONS=5
-NUM_WORKERS=1
-
-export QUICKVINA2_GPU_BINARY=/full/path/to/QuickVina2-GPU-2-1
 
 python experiments/online_optimization/run.py \
     --output-dir results/online_optimization/${TARGET_PROTEIN}/seed_${SEED} \
@@ -125,14 +110,7 @@ python experiments/online_optimization/run.py \
     --beam-width ${BEAM_WIDTH} \
     --num-rounds ${NUM_ROUNDS} \
     --advantage-constant ${ADVANTAGE_CONSTANT} \
-    --hit-threshold ${HIT_THRESHOLD} \
-    --temperature ${TEMPERATURE} \
-    --top-k ${TOP_K} \
-    --max-length ${MAX_LENGTH} \
-    --normalize-advantage-value ${NORMALIZE_ADVANTAGE_VALUE} \
-    --min-nucleus-top-p ${MIN_NUCLEUS_TOP_P} \
-    --finetune-augmentations ${FINETUNE_AUGMENTATIONS} \
-    --num-workers ${NUM_WORKERS}
+    --hit-threshold ${HIT_THRESHOLD}
 ```
 
 Hyperparameters used across the online optimization experiment:
@@ -146,25 +124,10 @@ Hyperparameters used across the online optimization experiment:
 
 The run writes its results to `--output-dir`: `solutions.json` lists the evaluated molecules with their docking score, SA, QED and Tanimoto similarity to the training set, and `generation_validity_stats.json` holds the invalid rate and the number of hits and novel hits. 
 
-> [!NOTE]
-> Reproduced results may differ from those reported, owing to hardware differences (e.g., GPU architecture, CUDA and driver versions) affecting both sampling and docking score computation. 
-
 
 ### Offline molecular optimization
 
-Docking score optimization in the offline setting, evaluated by hit ratio (%, ↑). We report the mean and standard deviation (in parentheses) over 10 random seeds, each paired with a distinct offline dataset, and mark the best method in **bold**. The oracle budget is 3000 evaluations, of which 1500 are used to construct the offline dataset.
-
-| Method | parp1 | fa7 | 5ht1b | braf | jak2 |
-| --- | --- | --- | --- | --- | --- |
-| GraphGA | 29.631 (20.478) | 0.913 (0.942) | 73.875 (4.945) | 3.340 (4.056) | 28.912 (14.910) | 0.689 (0.057) |
-| REINVENT | 2.686 (0.612) | 0.813 (0.252) | 19.653 (0.937) | 0.693 (0.204) | 4.020 (0.616) |
-| SATURN | 6.319 (0.845) | 0.733 (0.270) | 32.287 (1.687) | 1.927 (0.353) | 7.667 (1.279) |
-| GeneticGFN | 8.893 (1.532) | 0.767 (0.252) | 56.910 (2.730) | 2.760 (0.907) | 10.693 (1.927) |
-| RaM | 38.373 (5.196) | 5.712 (5.382) | 62.932 (9.472) | 10.732 (4.771) | 33.189 (7.850) |
-| **JSI (ours)** | **45.628 (11.653)** | **5.831 (2.040)** | **76.940 (4.442)** | **21.637 (4.607)** | **42.001 (4.344)** |
-
- 
-To reproduce the above results for a given target protein (`parp1`, `fa7`, `5ht1b`, `braf` or `jak2`) and seed (`0`–`9`), run:
+To reproduce the results in Table 3 of the paper for a given target protein (`parp1`, `fa7`, `5ht1b`, `braf` or `jak2`) and seed (`0`–`9`), run:
 
 ```bash
 SEED=0
@@ -176,12 +139,7 @@ BEAM_WIDTH=128
 ADVANTAGE_CONSTANT=1.0
 NUM_ROUNDS=8
 
-# Fixed sampling parameters TODO: hide and make default in the final script
-TEMPERATURE=0.9
-TOP_K=0
-NUM_SELF_IMPROVEMENT_ROUNDS=1
-NORMALIZE_ADVANTAGE_VALUE=True
-MIN_NUCLEUS_TOP_P=1.0
+# Other sampling parameters (temperature, top-k, ...) keep their script defaults, see --help
 
 python experiments/offline_optimization/run.py \
     --output-dir results/offline_optimization/${TARGET_PROTEIN}/seed_${SEED} \
@@ -197,12 +155,7 @@ python experiments/offline_optimization/run.py \
     --oracle-budget ${ORACLE_BUDGET} \
     --beam-width ${BEAM_WIDTH} \
     --num-rounds ${NUM_ROUNDS} \
-    --advantage-constant ${ADVANTAGE_CONSTANT} \
-    --temperature ${TEMPERATURE} \
-    --top-k ${TOP_K} \
-    --num-self-improvement-rounds ${NUM_SELF_IMPROVEMENT_ROUNDS} \
-    --normalize-advantage-value ${NORMALIZE_ADVANTAGE_VALUE} \
-    --min-nucleus-top-p ${MIN_NUCLEUS_TOP_P}
+    --advantage-constant ${ADVANTAGE_CONSTANT}
 ```
 
 Hyperparameters used across the offline optimization experiment:
@@ -228,6 +181,11 @@ Hyperparameters used across the offline optimization experiment:
   url       = {https://openreview.net/forum?id=y7uiomPrHK}
 }
 ```
+
+## References
+
+1. A. Izdebski, J. Olszewski, P. Gawade, K. Koras, S. Korkmaz, V. Rauscher, J. M. Tomczak, and E. Szczurek. Synergistic benefits of joint molecule generation and property prediction. *Transactions on Machine Learning Research*, 2026. [OpenReview](https://openreview.net/forum?id=jnzCOLyGOA).
+
 
 ## License
 
