@@ -122,7 +122,7 @@ Hyperparameters used across the online optimization experiment:
 | Step size $\sigma$ | 1.5 | 1.5 | 0.75 | 1.75 | 1.5 |
 | Hit threshold (new hits before fine-tuning) | 10 | 4 | 10 | 15 | 15 |
 
-The run writes its results to `--output-dir`: `solutions.json` lists the evaluated molecules with their docking score, SA, QED and Tanimoto similarity to the training set, and `generation_validity_stats.json` holds the invalid rate and the number of hits and novel hits. 
+The run writes its results to `--output-dir`: `solutions.json` lists the evaluated molecules with their docking score, SA and QED.
 
 
 ### Offline molecular optimization
