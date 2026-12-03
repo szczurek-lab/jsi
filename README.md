@@ -73,7 +73,7 @@ Install additional dependencies with `--extra NAME` in the script, or `pip insta
 
 Each folder in `experiments/` has a `run.py` entry point. Run `python experiments/<folder>/run.py --help` for its arguments.
 
-Pretrained checkpoints: TODO. We use [Hyformer](https://openreview.net/forum?id=jnzCOLyGOA) [1]  as the backbone for JSI, pretrained on ZINC250K. Data is available in TODO
+We use [Hyformer](https://openreview.net/forum?id=jnzCOLyGOA) [1]  as the backbone for JSI, pretrained on ZINC250K. The pretrained checkpoint and data are available on [Hugging Face](https://huggingface.co/SzczurekLab/jsi).
 
 
 Path to  QUICKVINA2_GPU_BINARY=/full/path/to/QuickVina2-GPU-2-1 should be fixed for all run.py files.
