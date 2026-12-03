@@ -86,8 +86,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--train-dataset-path",
         type=Path,
-        default="/home/aih/serra.korkmaz/projects/joint-improvement/data/vocabularies/train.npz",
-        help="Path to training dataset for Tanimoto similarity calculation",
+        required=True,
+        help="Required. Training set (.npz with a 'sequence' array of SMILES) used to identify novel hits: "
+        f"hits with a max Tanimoto similarity of at most {NOVELTY_MAX_SIMILARITY} to it.",
     )
     parser.add_argument(
         "--hit-threshold",

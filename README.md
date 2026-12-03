@@ -83,6 +83,8 @@ Path to  QUICKVINA2_GPU_BINARY=/full/path/to/QuickVina2-GPU-2-1 should be fixed 
 
 To reproduce the results in Table 1 of the paper for a given target protein for the online molecular optimization (`parp1`, `fa7`, `5ht1b`, `braf` or `jak2`) and seed (`1337-1346`), run:
 
+`--train-dataset-path` is required: set it to the ZINC250K training set (a `.npz` file with a `sequence` array of SMILES).
+
 ```bash
 SEED=1337
 TARGET_PROTEIN=braf
