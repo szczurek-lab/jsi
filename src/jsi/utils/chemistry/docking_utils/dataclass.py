@@ -4,15 +4,12 @@ Data classes for oracle component parameters.
 Source: https://github.com/schwallergroup/saturn/blob/master/oracles/dataclass.py
 """
 from dataclasses import dataclass, field
-from typing import Dict, List, Any
-from jsi.utils.chemistry.docking_utils.reward_shaping.function_parameters import RewardShapingFunctionParameters
+from typing import Dict, Any
 
 
 @dataclass
 class OracleComponentParameters:
     name: str
-    # reward_shaping_function_parameters is a dict that gets unpacked into RewardShapingFunctionParameters
-    reward_shaping_function_parameters: Dict[str, Any]
     weight: float = 1.0
     # preliminary_check is a flag to indicate whether an OracleComponent should be executed first.
     # If this OracleComponent is not satisfied, the SMILES is discarded. 
@@ -22,11 +19,4 @@ class OracleComponentParameters:
     # specific parameters contain oracle-specific parameters, e.g., reference SMILES for Tanimoto similarity
     specific_parameters: Dict[str, Any] = field(default_factory=dict)
 
-
-@dataclass
-class OracleConfiguration:
-    components: List[OracleComponentParameters]
-    budget: int
-    allow_oracle_repeats: bool = False
-    aggregator: str = "product"
 

@@ -29,22 +29,24 @@ from experiments.helpers import (
     load_model,
     load_tokenizer,
     load_trainer,
-)
-from experiments.offline_optimization.helpers import (
-    calculate_model_log_probs,
+    str_to_bool,
+)  # noqa: E402
+from experiments.offline_optimization.helpers import (  # noqa: E402
     load_docking_datasets,
+    save_solutions,
     free_memory,
 )
-from experiments.offline_optimization.optimization_metrics import (
+from experiments.offline_optimization.metrics import (  # noqa: E402
     calculate_optimization_metrics,
     calculate_regression_metrics,
+    get_optimization_threshold,
 )
-from experiments.offline_optimization.oracle import oracle_call
-from experiments.offline_optimization.sample import sample_solutions
-from experiments.offline_optimization.solutions import SampledSolutions
-from jsi.generators.utils.linear_scheduler import LinearScheduler
-from jsi.utils import SequenceDataLoader, set_seed
-from jsi.utils.chemistry.docking import DOCKING_THRESHOLDS
+from experiments.offline_optimization.oracle import oracle_call  # noqa: E402
+from experiments.offline_optimization.sample import (
+    oracle_fn,
+    sample_solutions,
+)  # noqa: E402
+from jsi.utils import SequenceDataLoader, set_seed  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -135,8 +137,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--num-self-improvement-rounds",
         type=int,
-        default=1,
-        help="Number of self-improvement rounds (default: 1).",
+        default=10,
+        help="Number of self-improvement rounds (default: 10).",
     )
     parser.add_argument(
         "--num-rounds",
@@ -171,14 +173,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--temperature",
         type=float,
-        default=0.9,
-        help="Temperature for sampling new solutions (default: 0.9).",
+        default=1.0,
+        help="Temperature for sampling new solutions (default: 1.0).",
     )
     parser.add_argument(
         "--top-k",
         type=int,
-        default=0,
-        help="Top-k for sampling new solutions (default: 0).",
+        default=25,
+        help="Top-k for sampling new solutions (default: 25).",
     )
     parser.add_argument(
         "--beam-width",
@@ -194,7 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--normalize-advantage-value",
-        type=bool,
+        type=str_to_bool,
         default=True,
         help="Normalize advantage value for sampling new solutions (default: True).",
     )
@@ -205,20 +207,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Minimum nucleus top-p for sampling new solutions (default: 1.0).",
     )
     parser.add_argument(
-        "--safety-margin",
-        type=float,
-        default=0.01,
-        help="Safety margin for sampling new solutions (default: 0.01).",
+        "--stop-after-regression-metrics",
+        action="store_true",
+        help="Exit after the first round's regression metrics are calculated, skipping sampling and oracle evaluation.",
     )
     parser.add_argument(
-        "--run-until-batch-size",
-        action="store_true",
-        default=False,
-        help=(
-            "Keep running SBS calls until exactly --batch-size unique valid hits are "
-            "collected. Without this flag the sampler runs exactly --batch-size SBS "
-            "calls and may return fewer solutions."
-        ),
+        "--quickvina2-gpu-binary",
+        type=str,
+        default=os.environ.get("QUICKVINA2_GPU_BINARY", None),
+        help="Path to the QuickVina2-GPU binary used for GPU docking (default: environment variable QUICKVINA2_GPU_BINARY).",
     )
     return parser
 
@@ -231,22 +228,19 @@ def main() -> None:
     ###
     parser = build_parser()
     args = parser.parse_args()
+    if args.quickvina2_gpu_binary is not None:
+        os.environ["QUICKVINA2_GPU_BINARY"] = args.quickvina2_gpu_binary
 
     set_seed(args.seed, deterministic=True)
     rng = np.random.default_rng(args.seed)
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Accumulate solutions across self-improvement rounds
-    accumulated = SampledSolutions.empty()
+    # Store solutions as tuples of (SMILES, ranking_score, predicted_[ds, sa, qed])
+    solutions: list[str] = []
+    scores: list[float] = []
+    predicted_values: list[np.ndarray] = []
+    threshold = get_optimization_threshold(args.target)
 
-    # Set thresholds
-    docking_score_threshold = DOCKING_THRESHOLDS[args.target]
-    sa_score_threshold = 5
-    qed_score_threshold = 0.5
-
-    # Safety margin
-    safety_margin = args.safety_margin
-    
     ###
     # Initialize datasets, tokenizer and model
     ###
@@ -256,7 +250,7 @@ def main() -> None:
         test_dataset_config_path=args.test_dataset_config,
         config_dump_dir=args.output_dir,
     )
-    args.oracle_budget = args.oracle_budget - len(datasets["offline"])
+    args.oracle_budget = max(0, args.oracle_budget - len(datasets["offline"]))
     logger.info(
         f"Loaded {len(datasets['offline'])} solutions from offline dataset. Oracle budget updated to: {args.oracle_budget}"
     )
@@ -320,7 +314,8 @@ def main() -> None:
         outputs = trainer.test(dataloader=val_loaders["prediction"])
         y_true = outputs["true"].detach().cpu().numpy()
         y_pred = outputs["predicted"].detach().cpu().numpy()
-        for target_transform in datasets["test"].target_transforms:
+        # Undo the transforms in reverse order of application
+        for target_transform in reversed(datasets["test"].target_transforms or []):
             y_true = target_transform.inverse_transform(y_true)
             y_pred = target_transform.inverse_transform(y_pred)
         regression_metrics = calculate_regression_metrics(
@@ -334,14 +329,21 @@ def main() -> None:
         )
         free_memory(trainer)
 
+        if args.stop_after_regression_metrics:
+            logger.info(
+                "Stopping after regression metrics as requested by --stop-after-regression-metrics"
+            )
+            return
+
         ###
         # 2. Sample new solutions from the model
         ###
-        advantage_constant = LinearScheduler(min_value=0.25, max_value=args.advantage_constant, max_rounds=args.num_rounds)
         model.eval()
-        sampled = sample_solutions(
+        _sampled_solutions, _sampled_scores, _sampled_predicted_values = sample_solutions(
             tokenizer=tokenizer,
             model=model,
+            advantage_fn=lambda x: x,
+            oracle_fn=oracle_fn,
             device=args.device,
             num_samples=args.batch_size,
             max_sequence_length=args.max_length,
@@ -349,69 +351,66 @@ def main() -> None:
             top_k=args.top_k,
             beam_width=args.beam_width,
             num_rounds=args.num_rounds,
-            advantage_constant=advantage_constant,
+            advantage_constant=args.advantage_constant,
             normalize_advantage_value=args.normalize_advantage_value,
             min_nucleus_top_p=args.min_nucleus_top_p,
             target_transforms=datasets["offline"].target_transforms,
             rng=rng,
-            docking_score_threshold=docking_score_threshold,
-            sa_score_threshold=sa_score_threshold,
-            qed_score_threshold=qed_score_threshold,
-            safety_margin=safety_margin,
-            run_until_batch_size=args.run_until_batch_size,
         )
-        accumulated.extend(sampled)
+
+        # Extend solutions with tuples of (SMILES, score, predicted [ds, sa, qed])
+        for solution, score, predicted in zip(
+            _sampled_solutions, _sampled_scores, _sampled_predicted_values
+        ):
+            if solution not in solutions:
+                solutions.append(solution)
+                scores.append(score)
+                predicted_values.append(predicted)
 
         ###
         # 3. Augment the offline dataset with new solutions
         ###
-        datasets["offline"].append(
-            sequences=sampled.smiles, targets=sampled.predicted_scores
-        )
-        logger.info(
-            f"Augmented offline dataset with {len(sampled)} solutions"
-        )
-
-    ###
-    # Compute reference log-probs from the sampling model
-    ###
-    logger.info(f"Sampled {len(accumulated)} solutions")
-    if len(accumulated) == 0:
-        logger.warning("No solutions were collected. Exiting.")
-        return
-
-    model.eval()
-    accumulated.log_prob_ref = calculate_model_log_probs(
-        accumulated.smiles, tokenizer, model, args.device
-    )
+        if len(_sampled_solutions) > 0:
+            datasets["offline"].append(
+                sequences=_sampled_solutions, targets=_sampled_predicted_values
+            )
+        logger.info(f"Augmented offline dataset with {len(_sampled_solutions)} solutions")
 
     ###
     # Evaluate final solutions
     ###
-    if len(accumulated) > args.oracle_budget:
-        top_indices = np.argsort(accumulated.reward)[::-1][: args.oracle_budget]
-        accumulated = accumulated.select(top_indices)
+    logger.info(f"Sampled {len(solutions)} solutions")
+    if args.oracle_budget > 0 and len(solutions) > args.oracle_budget:
+        # Sort by predicted score (descending, higher is better) and take top solutions
+        # Zip solutions, scores and predicted values together, sort by score, then unzip
+        solutions_with_scores = list(zip(solutions, scores, predicted_values))
+        solutions_with_scores.sort(key=lambda x: x[1], reverse=True)
+        solutions_with_scores = solutions_with_scores[: args.oracle_budget]
+        solutions, scores, predicted_values = zip(*solutions_with_scores)
+        solutions = list(solutions)
+        scores = list(scores)
+        predicted_values = list(predicted_values)
+        assert len(solutions) == args.oracle_budget
 
-    accumulated.true_scores = np.asarray(
-        oracle_call(accumulated.smiles, target=args.target, device=args.device),
-        dtype=np.float64,
+    objective_function_values = oracle_call(
+        solutions, target=args.target, device=args.device
+    )
+    optimization_metrics = calculate_optimization_metrics(
+        solutions, objective_function_values, threshold, out_dir=args.output_dir
     )
 
-    optimization_metrics = calculate_optimization_metrics(
-        accumulated.smiles,
-        accumulated.true_scores,
-        docking_score_threshold,
+    logger.info(
+        f"Optimization metrics for offline optimization: {optimization_metrics}"
+    )
+    save_solutions(
+        solutions,
+        objective_function_values,
+        predicted_values=predicted_values,
         out_dir=args.output_dir,
     )
-    logger.info(f"Optimization metrics for offline optimization: {optimization_metrics}")
-
-    accumulated.save(args.output_dir / "solutions.json")
 
 
 if __name__ == "__main__":
-    os.environ["QUICKVINA2_GPU_BINARY"] = (
-        "/lustre/groups/aih/adam.izdebski/Vina-GPU-2.1/QuickVina2-GPU-2.1/QuickVina2-GPU-2-1"
-    )
     if os.path.exists("/dev/shm"):
         os.environ["TMPDIR"] = "/dev/shm"
         print("Using /dev/shm (RAM disk) for temporary files to reduce Lustre I/O")

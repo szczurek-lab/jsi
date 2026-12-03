@@ -283,8 +283,6 @@ def stochastic_beam_search(
     results = []
     for batch_idx in range(batch_len):
         sampled_nodes = []
-        #to_zip = (batch_leaf_log_probs[batch_idx], batch_leaf_gumbels[batch_idx], batch_leaf_states[batch_idx])
-        #if keep_intermediate:
         to_zip = (batch_collected_leaf_log_probs[batch_idx], batch_collected_leaf_gumbels[batch_idx], batch_collected_leaf_states[batch_idx])
         for log_prob, gumbel, state in zip(*to_zip):
             sampled_nodes.append(BeamLeaf(state=state, log_probability=log_prob, gumbel=gumbel))

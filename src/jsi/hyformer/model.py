@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import torch
-import torch.nn.functional as F
 from torch import nn
 
 from .config import HyformerConfig
@@ -197,43 +196,6 @@ class Hyformer(PretrainedMixin, nn.Module):
             loss=loss,
             extras=extras,
         )
-
-    def log_likelihood(
-        self,
-        input_ids: torch.Tensor,
-        attention_mask: torch.Tensor,
-    ) -> torch.Tensor:
-        """Compute the log-likelihood of the input tokens.
-
-        Parameters
-        ----------
-        input_ids: torch.Tensor
-            Input token IDs of shape [B, T].
-        attention_mask: torch.Tensor
-            Attention mask of shape [B, T].
-        """
-        logits = self.forward(input_ids=input_ids, attention_mask=attention_mask, task="lm").logits
-        log_probs = logits.log_softmax(dim=2)[:, :-1, :]  # [B, T-1, V]
-        labels = input_ids[:, 1:].contiguous()  # [B, T-1]
-
-        # Start from attention mask (exclude padding) then additionally ignore:
-        # - BOS token (always first token after the prepended task token)
-        # - task token id (defensive: if present in labels due to custom formatting)
-        # - pad token id (defensive: if attention_mask is inconsistent)
-        loss_mask = attention_mask[:, 1:].contiguous().to(dtype=log_probs.dtype)  # [B, T-1]
-        if loss_mask.size(1) > 0:
-            loss_mask[:, 0] = 0.0  # ignore BOS label at position 0
-
-        task_token_ids = input_ids[:, 0:1]  # [B, 1]
-        loss_mask = loss_mask * (labels != task_token_ids).to(dtype=loss_mask.dtype)
-
-        pad_positions = attention_mask == 0
-        if bool(pad_positions.any()):
-            pad_token_id = int(input_ids.masked_select(pad_positions)[0].item())
-            loss_mask = loss_mask * (labels != pad_token_id).to(dtype=loss_mask.dtype)
-
-        nll_per_token = F.nll_loss(log_probs.transpose(1, 2), labels, reduction="none")  # [B, T-1]
-        return -(nll_per_token * loss_mask).sum(dim=1)
 
     @torch.inference_mode()
     def predict(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:

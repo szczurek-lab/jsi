@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
-import torch
 
 from jsi.utils.chemistry import (
     calculate_docking_batch,
     calculate_qed_batch,
     calculate_sa_batch,
 )
+
+if TYPE_CHECKING:
+    import torch
 
 
 def oracle_call(solutions: list[str], target: str, device: torch.device) -> np.ndarray:

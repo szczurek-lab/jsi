@@ -1,4 +1,5 @@
 import gc
+import json
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -13,39 +14,9 @@ from jsi.utils import (
     SequenceDataset,
     SequenceDataLoader,
     PredictionCollator,
-    LMCollator,
 )
 from jsi.utils.data.target_transforms import ZScoreScaler
 from jsi.utils.memory import free_gpu_memory
-
-
-def filter_flat_generation_dict(d: dict, indices: Sequence[int]) -> dict:
-    """Keep only ``indices`` entries from each parallel list value in ``d``."""
-    out = dict(d)
-    for k, v in d.items():
-        if isinstance(v, list):
-            out[k] = [v[i] for i in indices]
-    return out
-
-
-def manual_docking_target_transform(target: np.ndarray) -> np.ndarray:
-    assert (
-        target.ndim == 2
-    ), f"Expected 2D array, but got {target.ndim}D array with shape {target.shape}"
-    assert (
-        target.shape[1] == 3
-    ), f"Expected second dimension to be 3, but got shape {target.shape}"
-
-    result = np.array(
-        [
-            -target[:, 0] / 20,  # docking score
-            (10 - target[:, 1]) / 9,  # sa
-            target[:, 2],  # qed
-        ],
-        dtype=target.dtype,
-    ).T
-
-    return result
 
 
 def load_docking_datasets(
@@ -81,8 +52,6 @@ def load_docking_datasets(
         filtered_sequences = [
             seq for seq, valid in zip(dataset.sequences, valid_mask) if valid
         ]
-        # Keep as an ndarray: SequenceDataset stores _targets as one, and append()
-        # requires it (self._targets.ndim).
         filtered_targets = targets_array[valid_mask]
         # Create new dataset with filtered data
         dataset._sequences = filtered_sequences
@@ -102,6 +71,91 @@ def load_docking_datasets(
     if datasets["test"] is not None:
         datasets["test"].target_transforms = [ZScoreScaler(mean, std)]
     return datasets
+
+
+def save_solutions(
+    smiles: Sequence[str],
+    objective_values: Sequence[Sequence[float]],
+    predicted_values: Sequence[Sequence[float]] | None = None,
+    out_dir: Path | None = None,
+    optimization_round: int | None = None,
+) -> None:
+    """Saves SMILES strings with their corresponding objective values to a JSON file.
+
+    Parameters
+    ----------
+    smiles : Sequence[str]
+        List of SMILES strings.
+    objective_values : Sequence[Sequence[float]]
+        List of objective value arrays, where each array contains [docking_score, sa, qed]
+        as computed by the oracle.
+    predicted_values : Sequence[Sequence[float]] | None, optional
+        List of model-predicted value arrays (physical scale), where each array contains
+        [docking_score, sa, qed]. If provided, stored as "predicted_ds"/"predicted_sa"/
+        "predicted_qed" alongside the oracle values.
+    out_dir : Path | None, optional
+        Output directory to save the solutions file. If None, no file is saved.
+    optimization_round : int | None, optional
+        Optimization round number. If provided, solutions are stored per round.
+    """
+    if out_dir is None:
+        return
+
+    # Convert to lists and ensure they're the same length
+    smiles_list = list(smiles)
+    objective_values_list = [list(obj_vals) for obj_vals in objective_values]
+
+    if len(smiles_list) != len(objective_values_list):
+        raise ValueError(
+            f"Length mismatch: {len(smiles_list)} SMILES but {len(objective_values_list)} objective values"
+        )
+
+    # Validate that each objective value has exactly 3 components
+    for i, obj_vals in enumerate(objective_values_list):
+        if len(obj_vals) != 3:
+            raise ValueError(
+                f"Expected 3 objective values (docking_score, sa, qed) for SMILES {i}, "
+                f"but got {len(obj_vals)} values"
+            )
+
+    predicted_values_list: list[list[float]] | None = None
+    if predicted_values is not None:
+        predicted_values_list = [list(pred_vals) for pred_vals in predicted_values]
+        if len(predicted_values_list) != len(smiles_list):
+            raise ValueError(
+                f"Length mismatch: {len(smiles_list)} SMILES but {len(predicted_values_list)} predicted values"
+            )
+        for i, pred_vals in enumerate(predicted_values_list):
+            if len(pred_vals) != 3:
+                raise ValueError(
+                    f"Expected 3 predicted values (docking_score, sa, qed) for SMILES {i}, "
+                    f"but got {len(pred_vals)} values"
+                )
+
+    # Create current solutions data with explicit breakdown
+    current_solutions = []
+    for i, (smi, obj_vals) in enumerate(zip(smiles_list, objective_values_list, strict=True)):
+        record = {
+            "smiles": smi,
+            "docking_score": float(obj_vals[0]),
+            "sa": float(obj_vals[1]),
+            "qed": float(obj_vals[2]),
+        }
+        if predicted_values_list is not None:
+            pred_vals = predicted_values_list[i]
+            record["predicted_ds"] = float(pred_vals[0])
+            record["predicted_sa"] = float(pred_vals[1])
+            record["predicted_qed"] = float(pred_vals[2])
+        current_solutions.append(record)
+
+    solutions_file = out_dir / "solutions.json"
+    if optimization_round is not None:
+        all_solutions = {f"round_{optimization_round}": current_solutions}
+    else:
+        all_solutions = current_solutions
+
+    with open(solutions_file, "w") as f:
+        json.dump(all_solutions, f, indent=2)
 
 
 @torch.no_grad()
@@ -149,81 +203,6 @@ def calculate_model_predictions(
     return predicted
 
 
-@torch.no_grad()
-def calculate_model_log_probs(
-    solutions: Sequence[str],
-    tokenizer: SMILESTokenizer,
-    model: Hyformer,
-    device: torch.device,
-    batch_size: int = 64,
-) -> np.ndarray:
-    """Compute per-sequence log-probabilities under the model's LM head.
-
-    Returns
-    -------
-    np.ndarray
-        Shape (n,) — sum of log p(x_t | x_{<t}) over non-padding tokens.
-    """
-    dataset = SequenceDataset(sequences=solutions)
-    dataloader = SequenceDataLoader(
-        dataset=dataset,
-        collator=LMCollator(tokenizer=tokenizer),
-        batch_size=batch_size,
-        shuffle=False,
-        num_workers=4,
-        pin_memory=False,
-        drop_last=False,
-    )
-    was_training = model.training
-    model.eval()
-
-    logit_batches: list[torch.Tensor] = []
-    label_batches: list[torch.Tensor] = []
-    for batch in dataloader:
-        batch_device = batch.to(device)
-        outputs = model(
-            input_ids=batch_device.input_ids,
-            attention_mask=batch_device.attention_mask,
-            task=batch_device.task,
-        )
-        logit_batches.append(outputs.logits.detach().cpu().float())
-        label_batches.append(batch_device.labels.detach().cpu())
-
-    if was_training:
-        model.train()
-
-    logits = torch.cat(logit_batches, dim=0)
-    labels = torch.cat(label_batches, dim=0)
-    return _log_probs_from_logits(logits, labels)
-
-
-def _log_probs_from_logits(logits: torch.Tensor, labels: torch.Tensor, ignore_index: int = -100) -> np.ndarray:
-    """Compute sequence-level sum of token log-probs.
-
-    Parameters
-    ----------
-    logits : torch.Tensor
-        Shape (batch, seq_len, vocab_size).
-    labels : torch.Tensor
-        Shape (batch, seq_len).
-    ignore_index : int
-        Token id to exclude (padding).
-
-    Returns
-    -------
-    np.ndarray
-        Shape (batch,) — sum of log p(x_t | x_{<t}) over non-padding tokens.
-    """
-    log_probs = torch.log_softmax(logits, dim=-1)          # (batch, seq_len, vocab)
-    log_probs = log_probs[:, :-1, :].contiguous()          # shift for next-token prediction
-    labels = labels[:, 1:].contiguous()
-
-    token_lp = log_probs.gather(-1, labels.clamp(min=0).unsqueeze(-1)).squeeze(-1)  # (batch, seq_len-1)
-    mask = labels != ignore_index
-    seq_lp = (token_lp * mask.float()).sum(dim=-1)         # (batch,)
-    return seq_lp.cpu().numpy().astype(float)
-
-
 def free_memory(trainer: object):
     free_gpu_memory(
         model=None,  # Keep model on GPU (not needed for docking, but keep in case)
@@ -238,25 +217,4 @@ def free_memory(trainer: object):
         torch.cuda.empty_cache()
         torch.cuda.synchronize()
         
-
-def calculate_log_chi_square_per_sample(log_prob: np.ndarray, log_prob_ref: np.ndarray) -> np.ndarray:
-    """Per-sample log chi-square: log((P(x_i)/Q(x_i) - 1)^2).
-
-    Suitable for selection via argmin — lower means more on-distribution under P
-    relative to Q. When P(x) ≈ Q(x) the value goes to -inf (chi-square → 0).
-
-    Parameters
-    ----------
-    log_prob : np.ndarray
-        Shape (n,) — log Q(x) for each sample.
-    log_prob_ref : np.ndarray
-        Shape (n,) — log P(x) for each sample.
-
-    Returns
-    -------
-    np.ndarray
-        Shape (n,).
-    """
-    log_ratio = log_prob_ref - log_prob  # log(P(x)/Q(x))
-    return 2.0 * np.log(np.abs(np.expm1(log_ratio)))
         

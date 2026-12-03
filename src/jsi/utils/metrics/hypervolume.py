@@ -247,6 +247,6 @@ def calculate_hypervolume(
     smiles = np.asarray(sampled_sequences) if sampled_sequences is not None else None  # shape [N]
 
     # 4) Get Pareto front and hypervolume
-    candidates, pareto_rewards = get_pareto_fronts(smiles, all_score)  # pareto_rewards: [P, 3]
+    _, pareto_rewards = get_pareto_fronts(smiles, all_score)  # pareto_rewards: [P, 3]
     HV, R2 = get_hypervolume(None, pareto_rewards, 3)
     return HV, float(R2)

@@ -112,7 +112,6 @@ def _make_gpu_predictor(target: str) -> _DockingPredictor:
 
     params = OracleComponentParameters(
         name="quickvina2_gpu",
-        reward_shaping_function_parameters={"transformation_function": "no_transformation", "parameters": {}},
         specific_parameters={
             "binary": binary,
             "receptor": cpu.receptor_file,
@@ -202,7 +201,6 @@ def calculate_docking(smiles: str, target: str = "fa7", device: str = "cpu") -> 
         if mol is None:
             return float("nan")
 
-        global _docking_instances, _docking_targets
         instance_key = f"{device_norm}_{target}"
         if instance_key not in _docking_instances:
             if device_norm == "gpu":
@@ -268,7 +266,6 @@ def calculate_docking_batch(
 
     device_norm = _normalize_device(device)
 
-    global _docking_instances, _docking_targets
     instance_key = f"{device_norm}_{target}"
     if instance_key not in _docking_instances:
         if device_norm == "gpu":
