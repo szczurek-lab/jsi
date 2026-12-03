@@ -31,7 +31,7 @@ def log_subtract(x: float, y: float) -> float:
 
 
 def gumbel_log_survival(x):
-    """Computes log P(g > x) = log(1 - P(g < x)) = log(1 - exp(-exp(-x))) for a standard Gumbel.
+    r"""Computes log P(g > x) = log(1 - P(g < x)) = log(1 - exp(-exp(-x))) for a standard Gumbel.
     Adapted from `https://github.com/wouterkool/stochastic-beam-search/blob/stochastic-beam-search/fairseq/gumbel.py`.
     In practice, we will need to set x := \kappa - \phi_i
     """

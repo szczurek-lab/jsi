@@ -24,15 +24,15 @@ Install the project environment using [mamba](https://mamba.readthedocs.io/en/la
 
 ```bash
 # install core requirements only
-setup_env.sh
+./setup_env.sh
 ```
 ```bash
 # custom environment location
-setup_env.sh --prefix /custom/path/to/env
+./setup_env.sh --prefix /custom/path/to/env
 ```
 ```bash
 # extra dependencies, e.g. notebooks and GPU docking
-setup_env.sh --extra notebook --extra docking-gpu
+./setup_env.sh --extra notebook --extra docking-gpu
 ```
 
 
@@ -188,6 +188,10 @@ Hyperparameters used across the offline optimization experiment:
 
 1. A. Izdebski, J. Olszewski, P. Gawade, K. Koras, S. Korkmaz, V. Rauscher, J. M. Tomczak, and E. Szczurek. Synergistic benefits of joint molecule generation and property prediction. *Transactions on Machine Learning Research*, 2026. [OpenReview](https://openreview.net/forum?id=jnzCOLyGOA).
 
+
+## Contributing
+
+If something does not work as expected, please [open an issue](https://github.com/szczurek-lab/jsi/issues).
 
 ## License
 
