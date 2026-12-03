@@ -224,9 +224,6 @@ class SequenceDataset(Dataset):
         targets = data.get(config.target_key) if config.target_key else None
 
         transforms: list[Callable[[str], str]] | None = None
-        if config.transforms:
-            # TODO: Implement create_transform when transforms module is populated
-            transforms = []
 
         target_transforms = None
         if config.target_transforms:

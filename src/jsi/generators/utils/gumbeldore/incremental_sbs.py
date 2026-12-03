@@ -24,10 +24,6 @@ import numpy as np
 
 # Import the module so `BeamLeaf` and `State` are available via `sbs`.
 import jsi.generators.utils.gumbeldore.stochastic_beam_search as sbs
-from jsi.generators.utils.gumbeldore.stochastic_beam_search import (
-    BeamLeaf,
-    State,
-)
 
 from ..linear_scheduler import LinearScheduler
 

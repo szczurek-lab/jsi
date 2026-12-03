@@ -5,17 +5,9 @@ Many individual OracleComponents are based on code from https://github.com/Molec
 Source: https://github.com/schwallergroup/saturn/blob/master/oracles/oracle_component.py
 """
 from abc import ABC, abstractmethod
-from typing import Tuple
 from rdkit.Chem import Mol
 import numpy as np
 from jsi.utils.chemistry.docking_utils.dataclass import OracleComponentParameters
-from jsi.utils.chemistry.docking_utils.reward_shaping.reward_shaping_function import RewardShapingFunction
-from jsi.utils.chemistry.docking_utils.reward_shaping.function_parameters import RewardShapingFunctionParameters
-
-# Physics-based oracle (e.g. docking) and retrosynthesis tools (e.g. AiZynthFinder) output extra
-# information. Flag these so that the number of oracle calls can be used for prefixing the output files
-# TODO: Pharmacophore and Shape Matching, DFT, and MD oracles are not implemented yet
-FLAGGED_ORACLES = ["dockstream", "quickvina2_gpu", "aizynthfinder", "syntheseus"]
 
 
 class OracleComponent(ABC):
@@ -25,9 +17,6 @@ class OracleComponent(ABC):
     """
     def __init__(self, parameters: OracleComponentParameters) -> None:
         self.parameters = parameters
-        self.reward_shaping_function = RewardShapingFunction(
-            RewardShapingFunctionParameters(**parameters.reward_shaping_function_parameters)
-        )
         self.name = parameters.name
         self.weight = parameters.weight
         self.preliminary_check = parameters.preliminary_check
@@ -39,23 +28,4 @@ class OracleComponent(ABC):
         Each OracleComponent implements this method with specifics depending on the property being calculated.
         """
         raise NotImplementedError("__call__ method is not implemented")
-
-    def calculate_reward(self, mols: np.ndarray[Mol], oracle_calls: int) -> Tuple[np.ndarray[float], np.ndarray[float]]:
-        """
-        All OracleComponents execute __call__ and then apply the reward shaping function to get normalized rewards [0, 1]. 
-        Errors are assigned a reward of 0.0.
-
-        Oracle calls is only used for the physics-based oracles which use it as a prefix for the output files.
-        """
-        # FIXME: Hard-coded GEAM oracle to make it run out-of-the-box without changes to Saturn's logic flow
-        if self.name == "geam":
-            raw_vina, qed_rewards, raw_sa, aggregated_rewards = self(mols)
-            return raw_vina, qed_rewards, raw_sa, aggregated_rewards
-        else:
-            # Calculate the raw property values
-            raw_property_values = self(mols, oracle_calls) if self.name in FLAGGED_ORACLES else self(mols) 
-            # Apply reward shaping
-            # FIXME: in case raw_property_values of 0.0 are good, then there will be a problem when reward shaping
-            rewards = self.reward_shaping_function(raw_property_values)
-            return raw_property_values, rewards
 

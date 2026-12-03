@@ -4,9 +4,7 @@ Adapted from GEAM: https://openreview.net/forum?id=sLGliHckR8
 https://anonymous.4open.science/r/GEAM-45EF/utils_sac/docking.py
 https://anonymous.4open.science/r/GEAM-45EF/utils_sac/utils.py
 """
-from typing import Tuple
 import os
-import sys
 import atexit
 import tempfile
 from pathlib import Path
@@ -15,11 +13,8 @@ import subprocess
 from multiprocessing import Manager
 from multiprocessing import Process
 from multiprocessing import Queue
-import numpy as np
-from jsi.utils.chemistry.docking_utils.oracle_component import OracleComponent
-from jsi.utils.chemistry.docking_utils.dataclass import OracleComponentParameters
-from rdkit import Chem
-from rdkit.Chem import Mol
+
+from loguru import logger
 
 try:
     from openbabel import pybel
@@ -87,7 +82,7 @@ class DockingVina(object):
                 ligand_mol_file (output file)
         """
         run_line = 'obabel -:%s --gen3D -O %s' % (smi, ligand_mol_file)
-        result = subprocess.check_output(run_line.split(),
+        subprocess.check_output(run_line.split(),
                                          stderr=subprocess.STDOUT,
                                          timeout=self.timeout_gen3d, universal_newlines=True)
 
@@ -164,7 +159,6 @@ class DockingVina(object):
             if qqq == 'DONE':
                 break
             (idx, smi) = qqq
-            # print(smi)
             receptor_file = self.receptor_file
             ligand_mol_file = '%s/ligand_%s.mol' % (self.temp_dir, sub_id)
             ligand_pdbqt_file = '%s/ligand_%s.pdbqt' % (self.temp_dir, sub_id)
@@ -173,9 +167,7 @@ class DockingVina(object):
                 self.gen_3d(smi, ligand_mol_file)
             except Exception as e:
                 if _is_verbose():
-                    print(e)
-                    print("gen_3d unexpected error:", sys.exc_info())
-                    print("smiles: ", smi)
+                    logger.warning(f"gen_3d unexpected error for {smi}: {e!r}")
                 return_dict[idx] = 99.9
                 continue
             try:
@@ -183,9 +175,7 @@ class DockingVina(object):
                                              ligand_pdbqt_file, docking_pdbqt_file)
             except Exception as e:
                 if _is_verbose():
-                    print(e)
-                    print("docking unexpected error:", sys.exc_info())
-                    print("smiles: ", smi)
+                    logger.warning(f"docking unexpected error for {smi}: {e!r}")
                 return_dict[idx] = 99.9
                 continue
             if len(affinity_list)==0:
@@ -199,7 +189,7 @@ class DockingVina(object):
         if hasattr(self, 'temp_dir') and os.path.exists(self.temp_dir):
             try:
                 rmtree(self.temp_dir)
-            except Exception as e:
+            except Exception:
                 # Silently ignore cleanup errors (e.g., files still in use)
                 pass
 
@@ -241,33 +231,3 @@ class DockingVina(object):
         self.cleanup()
 
 
-def run_vina(
-    smis: np.ndarray[str], 
-    predictor: DockingVina
-) -> Tuple[np.ndarray[float], np.ndarray[float]]:
-    raw_docking_scores = np.array(predictor.predict(smis))
-    rewards = np.clip(raw_docking_scores, 0, None)
-    return raw_docking_scores, rewards
-
-
-class QuickVina2(OracleComponent):
-    """
-    QuickVina2 docking. 
-    """
-    def __init__(self, parameters: OracleComponentParameters):
-        super().__init__(parameters)
-        self.vina_oracle = DockingVina(parameters.specific_parameters["target"])
-        
-    def __call__(self, mols: np.ndarray[Mol]) -> np.ndarray[float]:
-        smiles = np.vectorize(Chem.MolToSmiles)(mols)
-        return self._compute_property(smiles)
-    
-    def _compute_property(
-        self,
-        smiles: np.ndarray[Mol],
-    ) -> np.ndarray[float]:
-        """
-        Returns the QuickVina2 docking scores.
-        """
-        raw_vina = np.array(self.vina_oracle.predict(smiles))
-        return raw_vina

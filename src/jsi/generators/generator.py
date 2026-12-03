@@ -1,4 +1,3 @@
-import numpy as np
 import torch
 from torch.nn.functional import log_softmax, softmax
 
@@ -56,8 +55,3 @@ class GeneratorMixin:
         logits[indices_to_remove] = float("-inf")
 
         return logits
-
-    def _to_numpy(self, logits: torch.Tensor) -> np.ndarray:
-        if logits.is_cuda:
-            logits = logits.detach()
-        return logits.cpu().numpy()

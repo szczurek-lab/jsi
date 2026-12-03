@@ -1,14 +1,10 @@
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
-from scipy.stats import spearmanr
+from scipy.stats import pearsonr, spearmanr
 
-from jsi.utils.chemistry import (
-    calculate_qed_batch,
-    calculate_sa_batch,
-)
 from jsi.utils.chemistry.docking import DOCKING_THRESHOLDS
 from jsi.utils.metrics import (
     calculate_hit_ratio,
@@ -57,18 +53,10 @@ def calculate_optimization_metrics(
 
     if out_dir is not None:
         metrics_file = out_dir / "optimization_metrics.json"
-        if metrics_file.exists():
-            with open(metrics_file) as f:
-                all_metrics = json.load(f)
-            if optimization_round is not None:
-                all_metrics[f"round_{optimization_round}"] = current_metrics
-            else:
-                all_metrics.update(current_metrics)
+        if optimization_round is not None:
+            all_metrics = {f"round_{optimization_round}": current_metrics}
         else:
-            if optimization_round is not None:
-                all_metrics = {f"round_{optimization_round}": current_metrics}
-            else:
-                all_metrics = current_metrics
+            all_metrics = current_metrics
         with open(metrics_file, "w") as f:
             json.dump(all_metrics, f, indent=2)
 
@@ -83,7 +71,7 @@ def calculate_regression_metrics(
 ) -> RegressionMetrics:
     """Calculates the regression metrics for the given predicted and true values.
 
-    Calculates MAE and Spearman correlation for each target separately (DS, SA, QED).
+    Calculates MAE, Spearman, and Pearson correlation for each target separately (DS, SA, QED).
     Expected input shape: (n_samples, 3) for both predicted and true arrays.
     """
     predicted = np.asarray(predicted)
@@ -118,28 +106,35 @@ def calculate_regression_metrics(
         # Calculate Spearman correlation
         spearman_corr = spearmanr(pred_target, true_target).correlation
 
+        # Calculate Pearson correlation
+        pearson_corr = pearsonr(pred_target, true_target).correlation
+
         # Store metrics with target-specific keys
         current_metrics[f"{target_name}_mae"] = float(mae)
         current_metrics[f"{target_name}_spearman_corr"] = float(spearman_corr)
+        current_metrics[f"{target_name}_pearson_corr"] = float(pearson_corr)
 
     # Also calculate overall metrics (averaged across targets)
     overall_mae = np.mean(np.abs(predicted - true))
-    # For overall Spearman, we can calculate it on flattened arrays or average per-target correlations
+    # For overall correlations, we average the per-target correlations
     overall_spearman = np.mean(
         [spearmanr(predicted[:, i], true[:, i]).correlation for i in range(num_targets)]
     )
+    overall_pearson = np.mean(
+        [pearsonr(predicted[:, i], true[:, i]).correlation for i in range(num_targets)]
+    )
     current_metrics["overall_mae"] = float(overall_mae)
     current_metrics["overall_spearman_corr"] = float(overall_spearman)
+    current_metrics["overall_pearson_corr"] = float(overall_pearson)
 
     if out_dir is not None:
         metrics_file = out_dir / "regression_metrics.json"
-        if metrics_file.exists():
+        # Rounds of the current run accumulate; round 0 (or no round) starts a fresh file,
+        # so metrics from an earlier run in the same directory are not carried over.
+        if metrics_file.exists() and optimization_round is not None and optimization_round > 0:
             with open(metrics_file) as f:
                 all_metrics = json.load(f)
-            if optimization_round is not None:
-                all_metrics[f"round_{optimization_round}"] = current_metrics
-            else:
-                all_metrics.update(current_metrics)
+            all_metrics[f"round_{optimization_round}"] = current_metrics
         else:
             if optimization_round is not None:
                 all_metrics = {f"round_{optimization_round}": current_metrics}

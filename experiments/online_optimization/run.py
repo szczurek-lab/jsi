@@ -26,6 +26,7 @@ from experiments.helpers import (
     load_model,
     load_tokenizer,
     load_trainer,
+    str_to_bool,
 )
 from experiments.online_optimization.helpers import (
     NOVELTY_MAX_SIMILARITY,
@@ -80,7 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--top-k", type=int, default=0)
     parser.add_argument("--beam-width", type=int, default=16)
     parser.add_argument("--advantage-constant", type=float, default=1.0)
-    parser.add_argument("--normalize-advantage-value", type=bool, default=True)
+    parser.add_argument("--normalize-advantage-value", type=str_to_bool, default=True)
     parser.add_argument("--min-nucleus-top-p", type=float, default=1.0)
     parser.add_argument("--finetune-augmentations", type=int, default=5)
     parser.add_argument(
@@ -109,6 +110,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated (docking_weight, sa_weight, qed_weight) for the weighted-sum "
         "z-scored reward. Normalized by their sum, so e.g. '1,1,1' (default) is equivalent "
         "to equal 1/3 weights, and '0.5,0.25,0.25' emphasizes docking.",
+    )
+    parser.add_argument(
+        "--quickvina2-gpu-binary",
+        type=str,
+        default=os.environ.get("QUICKVINA2_GPU_BINARY", None),
+        help="Path to the QuickVina2-GPU binary used for GPU docking (default: environment variable QUICKVINA2_GPU_BINARY).",
     )
     return parser
 
@@ -314,6 +321,8 @@ def log_summary(args: argparse.Namespace, invalid_rate: float, measure_memory: b
 
 def main() -> None:
     args = build_parser().parse_args()
+    if args.quickvina2_gpu_binary is not None:
+        os.environ["QUICKVINA2_GPU_BINARY"] = args.quickvina2_gpu_binary
     configure_logging()
 
     seed = int(args.seed)
@@ -364,9 +373,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    os.environ["QUICKVINA2_GPU_BINARY"] = (
-        "/home/aih/serra.korkmaz/projects/Vina-GPU-2.1/QuickVina2-GPU-2.1/QuickVina2-GPU-2-1"
-    )
     if os.path.exists("/dev/shm"):
         os.environ["TMPDIR"] = "/dev/shm"
     else:

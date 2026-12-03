@@ -18,7 +18,7 @@ import typing
 import sys
 import numpy as np
 from . import stochastic_beam_search as sbs
-from typing import Callable, List, Optional, Tuple, NoReturn
+from typing import Callable, List, Optional, Tuple
 
 sys.setrecursionlimit(10000)
 
@@ -305,8 +305,6 @@ class IncrementalSBS:
                 else:
                     # we are in memory aggressive mode: transition again
                     root_state, is_leaf = self.child_transition_fn([(root_state, root_action)])[0]
-                    #if is_leaf:
-                    #    root_node.mark_leaf()
 
                 root_node = root_node.children[root_action]
                 root_node.parent = None
@@ -386,7 +384,6 @@ class IncrementalSBS:
                     best_leaf_obj = sorted([self.leaf_evaluation_fn(y.state) for y in client_beam_leaves], reverse=True)[0]
                     # check if we found a new best leaf
                     if best_leaf_obj > best_objective + 1e-2 and round_idx >= min_num_rounds - 1:
-                        print("Breaking in round", round_idx + 1)
                         self.root_nodes_exhausted[batch_idx] = True  # simply mark it as done
 
         for i, leaves in enumerate(leaves_batch):

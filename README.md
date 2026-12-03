@@ -71,12 +71,10 @@ Install additional dependencies with `--extra NAME` in the script, or `pip insta
 
 ## Experiments
 
-Each folder in `experiments/` has a `run.py` entry point. Run `python experiments/<folder>/run.py --help` for its arguments.
-
 We use [Hyformer](https://openreview.net/forum?id=jnzCOLyGOA) [1]  as the backbone for JSI, pretrained on ZINC250K. The pretrained checkpoint and data are available on [Hugging Face](https://huggingface.co/SzczurekLab/jsi).
 
 
-Path to  QUICKVINA2_GPU_BINARY=/full/path/to/QuickVina2-GPU-2-1 should be fixed for all run.py files.
+The `run.py` scripts take the QuickVina2-GPU binary path with `--quickvina2-gpu-binary` (default: the `QUICKVINA2_GPU_BINARY` environment variable).
 
 
 ### Online molecular optimization
@@ -112,7 +110,8 @@ python experiments/online_optimization/run.py \
     --beam-width ${BEAM_WIDTH} \
     --num-rounds ${NUM_ROUNDS} \
     --advantage-constant ${ADVANTAGE_CONSTANT} \
-    --hit-threshold ${HIT_THRESHOLD}
+    --hit-threshold ${HIT_THRESHOLD} \
+    --quickvina2-gpu-binary /full/path/to/QuickVina2-GPU-2-1
 ```
 
 Hyperparameters used across the online optimization experiment:
@@ -157,7 +156,8 @@ python experiments/offline_optimization/run.py \
     --oracle-budget ${ORACLE_BUDGET} \
     --beam-width ${BEAM_WIDTH} \
     --num-rounds ${NUM_ROUNDS} \
-    --advantage-constant ${ADVANTAGE_CONSTANT}
+    --advantage-constant ${ADVANTAGE_CONSTANT} \
+    --quickvina2-gpu-binary /full/path/to/QuickVina2-GPU-2-1
 ```
 
 Hyperparameters used across the offline optimization experiment:

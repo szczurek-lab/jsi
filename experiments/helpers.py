@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 from dataclasses import asdict
 from pathlib import Path  # noqa: TC003
-from typing import TYPE_CHECKING, Any
-
-import torch
-
-if TYPE_CHECKING:
-    import argparse
+from typing import Any
 
 from loguru import logger
 
@@ -25,6 +21,15 @@ from jsi.utils import (
     SequenceDataset,
     SequenceDatasetConfig,
 )
+
+
+def str_to_bool(value: str) -> bool:
+    """Parse a true/false command-line value (argparse's type=bool treats any non-empty string as True)."""
+    if value.lower() in ("true", "1", "yes"):
+        return True
+    if value.lower() in ("false", "0", "no"):
+        return False
+    raise argparse.ArgumentTypeError(f"Expected a boolean value (true/false), got {value!r}")
 
 
 def load_model(
@@ -266,28 +271,3 @@ def dump_configs(
             )
 
 
-def dump_args(
-    args: argparse.Namespace,
-    output_dir: Path,
-    filename: str = "command_line_args.json",
-) -> None:
-    """Save command-line arguments to a JSON file for reproducibility.
-
-    Parameters
-    ----------
-    args : argparse.Namespace
-        Command-line arguments namespace from argparse.
-    output_dir : Path
-        Output directory to save arguments to.
-    filename : str, default="command_line_args.json"
-        Name of the JSON file to save arguments to.
-    """
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    args_dict = vars(args)
-    args_path = output_dir / filename
-
-    with args_path.open("w", encoding="utf-8") as f:
-        json.dump(args_dict, f, indent=2, default=str)
-
-    logger.info(f"Saved command-line arguments: {args_path}")

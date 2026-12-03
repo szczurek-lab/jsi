@@ -20,6 +20,7 @@ import re
 from typing import Mapping, Sequence, Tuple
 from rdkit import Chem
 from rdkit.Chem import AllChem, Mol
+from loguru import logger
 
 from jsi.utils.chemistry.docking_utils.oracle_component import OracleComponent
 from jsi.utils.chemistry.docking_utils.dataclass import OracleComponentParameters
@@ -145,8 +146,8 @@ class QuickVina2_GPU(OracleComponent):
                 env=env,
             )
             if self.verbose and (obabel_proc.stdout or obabel_proc.stderr):
-                print(f"[QuickVina2_GPU] obabel stdout:\n{obabel_proc.stdout}")
-                print(f"[QuickVina2_GPU] obabel stderr:\n{obabel_proc.stderr}")
+                logger.info(f"[QuickVina2_GPU] obabel stdout:\n{obabel_proc.stdout}")
+                logger.info(f"[QuickVina2_GPU] obabel stderr:\n{obabel_proc.stderr}")
             if self.raise_on_failure and obabel_proc.returncode != 0:
                 raise RuntimeError(
                     "OpenBabel (obabel) failed converting SDF -> PDBQT.\n"
@@ -158,7 +159,6 @@ class QuickVina2_GPU(OracleComponent):
                 )
 
         # 6. Run QuickVina2-GPU-2.1
-        # TODO: Could be paralellized but GPU docking should be fast enough as large libraries are not expected
             
         # Subprocess call should occur in the directory of the binary due to needing to read kernel files
         # Based on this GitHub issue: https://github.com/DeltaGroupNJUPT/Vina-GPU/issues/12
@@ -192,7 +192,6 @@ class QuickVina2_GPU(OracleComponent):
                 "--num_modes",
                 "1",
                 # Fix seed
-                # TODO: Expose parameter to user
                 "--seed",
                 "0",
             ],
@@ -202,8 +201,8 @@ class QuickVina2_GPU(OracleComponent):
             env=env,
         )
         if self.verbose and (docking_proc.stdout or docking_proc.stderr):
-            print(f"[QuickVina2_GPU] docking stdout:\n{docking_proc.stdout}")
-            print(f"[QuickVina2_GPU] docking stderr:\n{docking_proc.stderr}")
+            logger.info(f"[QuickVina2_GPU] docking stdout:\n{docking_proc.stdout}")
+            logger.info(f"[QuickVina2_GPU] docking stderr:\n{docking_proc.stderr}")
         if self.raise_on_failure and docking_proc.returncode != 0:
             error_msg = (
                 "QuickVina2-GPU docking failed.\n"
